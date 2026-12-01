@@ -1,0 +1,336 @@
+import { Theme } from "theme.slint";
+import { DashboardStats, DownloadItemData, SettingsData } from "types.slint";
+import { Sidebar } from "components/sidebar.slint";
+import { NewDownloadDialog } from "components/new_download_dialog.slint";
+import { DashboardPage } from "pages/dashboard.slint";
+import { DownloadsPage } from "pages/downloads.slint";
+import { QueuePage } from "pages/queue.slint";
+import { CompletedPage } from "pages/completed.slint";
+import { FailedPage } from "pages/failed.slint";
+import { SettingsPage } from "pages/settings.slint";
+
+export component AppWindow inherits Window {
+    title: "CNA-DM — Download Manager";
+    min-width: 960px;
+    min-height: 640px;
+    preferred-width: 1120px;
+    preferred-height: 720px;
+    background: Theme.background;
+
+    // Application state properties
+    in-out property <int> active-page: 0;
+    in property <DashboardStats> stats: {
+        active-count: 0,
+        queued-count: 0,
+        completed-count: 0,
+        failed-count: 0,
+        total-speed-text: "0 B/s",
+    };
+    in property <[DownloadItemData]> downloads: [];
+    in property <[DownloadItemData]> filtered-downloads: [];
+    in-out property <string> search-query: "";
+    in-out property <SettingsData> settings: {
+        max-concurrent: 4,
+        default-dir: "",
+        timeout-secs: 30,
+        max-retries: 3,
+        multi-connection: true,
+        connections-per-download: 4,
+    };
+
+    // New Download Dialog state
+    in-out property <bool> show-new-dialog: false;
+    in-out property <string> new-url: "";
+    in-out property <string> new-filename: "";
+    in-out property <string> new-destination: "";
+
+    // Status & Safety modal state
+    in-out property <string> status-banner: "";
+    in-out property <bool> show-exec-warning: false;
+    in-out property <string> exec-warning-path: "";
+
+    // Callbacks
+    callback search-changed(string);
+    callback pause-all();
+    callback resume-all();
+    callback clear-completed();
+    callback clear-failed();
+    callback request-new-download(string, string, string);
+    callback pick-new-download-folder();
+    callback pick-settings-folder();
+    callback pause-download(string);
+    callback resume-download(string);
+    callback cancel-download(string);
+    callback retry-download(string);
+    callback remove-download(string);
+    callback open-file(string);
+    callback confirm-open-executable(string);
+    callback open-folder(string);
+    callback save-settings(SettingsData);
+
+    HorizontalLayout {
+        Sidebar {
+            active-page <=> root.active-page;
+            stats: root.stats;
+            new-download-clicked => {
+                root.show-new-dialog = true;
+            }
+        }
+
+        // Main content area
+        Rectangle {
+            horizontal-stretch: 1;
+            background: Theme.background;
+
+            VerticalLayout {
+                // Optional status banner
+                if root.status-banner != "" : Rectangle {
+                    height: 40px;
+                    background: Theme.accent-subtle;
+                    border-width: 1px;
+                    border-color: Theme.accent;
+
+                    HorizontalLayout {
+                        padding-left: Theme.spacing-lg;
+                        padding-right: Theme.spacing-lg;
+                        spacing: Theme.spacing-md;
+
+                        Text {
+                            text: root.status-banner;
+                            color: Theme.text-primary;
+                            font-size: 12px;
+                            font-weight: 500;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+
+                        Rectangle {
+                            width: 64px;
+                            height: 24px;
+                            border-radius: Theme.radius-sm;
+                            background: dismiss-ta.has-hover ? Theme.surface-hover : Theme.surface;
+                            y: (parent.height - self.height) / 2;
+
+                            Text {
+                                text: "Dismiss";
+                                color: Theme.text-secondary;
+                                font-size: 11px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+
+                            dismiss-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.status-banner = ""; }
+                            }
+                        }
+                    }
+                }
+
+                // Active page router
+                if root.active-page == 0 : DashboardPage {
+                    vertical-stretch: 1;
+                    stats: root.stats;
+                    downloads: root.downloads;
+                    new-download-clicked => { root.show-new-dialog = true; }
+                    pause-download(id) => { root.pause-download(id); }
+                    resume-download(id) => { root.resume-download(id); }
+                    cancel-download(id) => { root.cancel-download(id); }
+                    retry-download(id) => { root.retry-download(id); }
+                    remove-download(id) => { root.remove-download(id); }
+                    open-file(id) => { root.open-file(id); }
+                    open-folder(id) => { root.open-folder(id); }
+                }
+
+                if root.active-page == 1 : DownloadsPage {
+                    vertical-stretch: 1;
+                    downloads: root.filtered-downloads;
+                    search-query <=> root.search-query;
+                    search-changed(q) => { root.search-changed(q); }
+                    pause-all => { root.pause-all(); }
+                    resume-all => { root.resume-all(); }
+                    pause-download(id) => { root.pause-download(id); }
+                    resume-download(id) => { root.resume-download(id); }
+                    cancel-download(id) => { root.cancel-download(id); }
+                    retry-download(id) => { root.retry-download(id); }
+                    remove-download(id) => { root.remove-download(id); }
+                    open-file(id) => { root.open-file(id); }
+                    open-folder(id) => { root.open-folder(id); }
+                }
+
+                if root.active-page == 2 : QueuePage {
+                    vertical-stretch: 1;
+                    downloads: root.downloads;
+                    queued-count: root.stats.queued-count;
+                    pause-download(id) => { root.pause-download(id); }
+                    resume-download(id) => { root.resume-download(id); }
+                    cancel-download(id) => { root.cancel-download(id); }
+                    retry-download(id) => { root.retry-download(id); }
+                    remove-download(id) => { root.remove-download(id); }
+                    open-file(id) => { root.open-file(id); }
+                    open-folder(id) => { root.open-folder(id); }
+                }
+
+                if root.active-page == 3 : CompletedPage {
+                    vertical-stretch: 1;
+                    downloads: root.downloads;
+                    completed-count: root.stats.completed-count;
+                    clear-completed => { root.clear-completed(); }
+                    pause-download(id) => { root.pause-download(id); }
+                    resume-download(id) => { root.resume-download(id); }
+                    cancel-download(id) => { root.cancel-download(id); }
+                    retry-download(id) => { root.retry-download(id); }
+                    remove-download(id) => { root.remove-download(id); }
+                    open-file(id) => { root.open-file(id); }
+                    open-folder(id) => { root.open-folder(id); }
+                }
+
+                if root.active-page == 4 : FailedPage {
+                    vertical-stretch: 1;
+                    downloads: root.downloads;
+                    failed-count: root.stats.failed-count;
+                    clear-failed => { root.clear-failed(); }
+                    pause-download(id) => { root.pause-download(id); }
+                    resume-download(id) => { root.resume-download(id); }
+                    cancel-download(id) => { root.cancel-download(id); }
+                    retry-download(id) => { root.retry-download(id); }
+                    remove-download(id) => { root.remove-download(id); }
+                    open-file(id) => { root.open-file(id); }
+                    open-folder(id) => { root.open-folder(id); }
+                }
+
+                if root.active-page == 5 : SettingsPage {
+                    vertical-stretch: 1;
+                    settings <=> root.settings;
+                    pick-folder => { root.pick-settings-folder(); }
+                    save-settings(data) => { root.save-settings(data); }
+                }
+            }
+        }
+    }
+
+    // New Download modal overlay
+    if root.show-new-dialog : NewDownloadDialog {
+        width: parent.width;
+        height: parent.height;
+        url <=> root.new-url;
+        filename <=> root.new-filename;
+        destination: root.new-destination;
+        browse-clicked => { root.pick-new-download-folder(); }
+        cancel-clicked => { root.show-new-dialog = false; }
+        start-clicked(u, f, d) => {
+            root.request-new-download(u, f, d);
+        }
+    }
+
+    // Executable file warning confirmation overlay
+    if root.show-exec-warning : Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #000000aa;
+
+        TouchArea { }
+
+        Rectangle {
+            width: 460px;
+            background: Theme.surface-elevated;
+            border-radius: Theme.radius-lg;
+            border-width: 1px;
+            border-color: Theme.warning;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+
+            TouchArea { }
+
+            VerticalLayout {
+                padding: Theme.spacing-xl;
+                spacing: Theme.spacing-lg;
+
+                Text {
+                    text: "Executable File Warning";
+                    color: Theme.warning;
+                    font-size: 17px;
+                    font-weight: 700;
+                }
+
+                Text {
+                    text: "This file may be executable or a script. Only open files from sources you trust.";
+                    color: Theme.text-secondary;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
+
+                Rectangle {
+                    border-radius: Theme.radius-sm;
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.border;
+
+                    HorizontalLayout {
+                        padding: Theme.spacing-md;
+
+                        Text {
+                            text: root.exec-warning-path;
+                            color: Theme.text-primary;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: Theme.spacing-sm;
+                    alignment: end;
+
+                    Rectangle {
+                        width: 96px;
+                        height: 36px;
+                        border-radius: Theme.radius-md;
+                        background: exec-cancel-ta.has-hover ? Theme.surface-hover : Theme.surface;
+                        border-width: 1px;
+                        border-color: Theme.border;
+
+                        Text {
+                            text: "Cancel";
+                            color: Theme.text-secondary;
+                            font-size: 13px;
+                            font-weight: 500;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+
+                        exec-cancel-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.show-exec-warning = false; }
+                        }
+                    }
+
+                    Rectangle {
+                        width: 132px;
+                        height: 36px;
+                        border-radius: Theme.radius-md;
+                        background: exec-open-ta.has-hover ? #d97706 : Theme.warning;
+
+                        Text {
+                            text: "Open Anyway";
+                            color: #0f1115;
+                            font-size: 13px;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+
+                        exec-open-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.show-exec-warning = false;
+                                root.confirm-open-executable(root.exec-warning-path);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

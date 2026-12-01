@@ -1,0 +1,126 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { DownloadItemData } from "../types.slint";
+import { DownloadItem } from "../components/download_item.slint";
+
+export component FailedPage inherits Rectangle {
+    in property <[DownloadItemData]> downloads;
+    in property <int> failed-count: 0;
+
+    callback clear-failed();
+    callback pause-download(string);
+    callback resume-download(string);
+    callback cancel-download(string);
+    callback retry-download(string);
+    callback remove-download(string);
+    callback open-file(string);
+    callback open-folder(string);
+
+    background: transparent;
+
+    VerticalLayout {
+        padding: Theme.spacing-xl;
+        spacing: Theme.spacing-lg;
+
+        HorizontalLayout {
+            VerticalLayout {
+                spacing: Theme.spacing-xs;
+                horizontal-stretch: 1;
+
+                Text {
+                    text: "Failed";
+                    color: Theme.text-primary;
+                    font-size: 22px;
+                    font-weight: 700;
+                }
+
+                Text {
+                    text: "Downloads that encountered an error and can be retried.";
+                    color: Theme.text-secondary;
+                    font-size: 13px;
+                }
+            }
+
+            Text {
+                text: root.failed-count + " failed";
+                color: Theme.text-muted;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+
+            if root.failed-count > 0 : Rectangle {
+                width: 104px;
+                height: 32px;
+                border-radius: Theme.radius-sm;
+                background: cf-ta.has-hover ? Theme.surface-hover : Theme.surface-elevated;
+                border-width: 1px;
+                border-color: Theme.border;
+                y: (parent.height - self.height) / 2;
+
+                Text {
+                    text: "Clear Failed";
+                    color: Theme.text-secondary;
+                    font-size: 12px;
+                    font-weight: 500;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                cf-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.clear-failed(); }
+                }
+            }
+        }
+
+        if root.failed-count == 0 : Rectangle {
+            vertical-stretch: 1;
+            border-radius: Theme.radius-lg;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border-subtle;
+
+            VerticalLayout {
+                alignment: center;
+                spacing: Theme.spacing-xs;
+
+                Text {
+                    text: "No failed downloads";
+                    color: Theme.text-primary;
+                    font-size: 16px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                }
+
+                Text {
+                    text: "All transfers are healthy.";
+                    color: Theme.text-secondary;
+                    font-size: 13px;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+
+        if root.failed-count > 0 : ScrollView {
+            vertical-stretch: 1;
+
+            VerticalLayout {
+                spacing: Theme.spacing-md;
+                padding-right: Theme.spacing-sm;
+
+                for item in root.downloads : VerticalLayout {
+                    if item.is-failed : DownloadItem {
+                        item: item;
+                        pause-clicked(id) => { root.pause-download(id); }
+                        resume-clicked(id) => { root.resume-download(id); }
+                        cancel-clicked(id) => { root.cancel-download(id); }
+                        retry-clicked(id) => { root.retry-download(id); }
+                        remove-clicked(id) => { root.remove-download(id); }
+                        open-file-clicked(id) => { root.open-file(id); }
+                        open-folder-clicked(id) => { root.open-folder(id); }
+                    }
+                }
+            }
+        }
+    }
+}

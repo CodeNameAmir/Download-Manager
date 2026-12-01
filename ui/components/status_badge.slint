@@ -1,0 +1,51 @@
+import { Theme } from "../theme.slint";
+
+export component StatusBadge inherits Rectangle {
+    in property <string> state: "Queued";
+
+    property <color> fg-color:
+        root.state == "Completed" ? Theme.success :
+        root.state == "Failed" ? Theme.danger :
+        root.state == "Downloading" ? Theme.accent :
+        root.state == "Preparing" ? Theme.info :
+        (root.state == "Paused" || root.state == "Pausing" || root.state == "Retrying") ? Theme.warning :
+        root.state == "Cancelled" ? Theme.text-muted :
+        Theme.text-secondary;
+
+    property <color> bg-color:
+        root.state == "Completed" ? #22c55e20 :
+        root.state == "Failed" ? #ef444420 :
+        root.state == "Downloading" ? Theme.accent-subtle :
+        root.state == "Preparing" ? #38bdf820 :
+        (root.state == "Paused" || root.state == "Pausing" || root.state == "Retrying") ? #f59e0b20 :
+        Theme.surface-hover;
+
+    height: 24px;
+    border-radius: 12px;
+    background: root.bg-color;
+    border-width: 1px;
+    border-color: root.state == "Queued" ? Theme.border : root.bg-color;
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 6px;
+        alignment: center;
+
+        Rectangle {
+            width: 6px;
+            height: 6px;
+            border-radius: 3px;
+            background: root.fg-color;
+            y: (parent.height - self.height) / 2;
+        }
+
+        Text {
+            text: root.state;
+            color: root.fg-color;
+            font-size: 11px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+}

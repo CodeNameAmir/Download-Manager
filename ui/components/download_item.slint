@@ -1,0 +1,212 @@
+import { Theme } from "../theme.slint";
+import { DownloadItemData } from "../types.slint";
+import { ProgressBar } from "progress_bar.slint";
+import { StatusBadge } from "status_badge.slint";
+
+component ActionButton inherits Rectangle {
+    in property <string> label;
+    in property <color> text-color: Theme.text-secondary;
+    in property <color> hover-bg: Theme.surface-hover;
+    in property <color> hover-text: Theme.text-primary;
+    callback clicked();
+
+    height: 26px;
+    border-radius: Theme.radius-sm;
+    background: ta.has-hover ? root.hover-bg : Theme.surface;
+    border-width: 1px;
+    border-color: ta.has-hover ? Theme.border : Theme.border-subtle;
+
+    animate background { duration: 120ms; }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        alignment: center;
+
+        Text {
+            text: root.label;
+            color: ta.has-hover ? root.hover-text : root.text-color;
+            font-size: 11px;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+    }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component DownloadItem inherits Rectangle {
+    in property <DownloadItemData> item;
+
+    callback pause-clicked(string);
+    callback resume-clicked(string);
+    callback cancel-clicked(string);
+    callback retry-clicked(string);
+    callback remove-clicked(string);
+    callback open-file-clicked(string);
+    callback open-folder-clicked(string);
+
+    property <color> bar-color:
+        root.item.is-completed ? Theme.success :
+        root.item.is-failed ? Theme.danger :
+        root.item.state == "Preparing" ? Theme.info :
+        (root.item.state == "Paused" || root.item.state == "Pausing" || root.item.state == "Retrying") ? Theme.warning :
+        Theme.accent;
+
+    background: Theme.surface-elevated;
+    border-radius: Theme.radius-md;
+    border-width: 1px;
+    border-color: root.item.is-failed ? #ef444444 : Theme.border-subtle;
+
+    VerticalLayout {
+        padding: Theme.spacing-lg;
+        spacing: Theme.spacing-md;
+
+        // Header row: file name, hostname, status badge, and actions
+        HorizontalLayout {
+            spacing: Theme.spacing-md;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+
+                Text {
+                    text: root.item.file-name;
+                    color: Theme.text-primary;
+                    font-size: 14px;
+                    font-weight: 600;
+                    overflow: elide;
+                }
+
+                Text {
+                    text: root.item.hostname;
+                    color: Theme.text-muted;
+                    font-size: 12px;
+                    overflow: elide;
+                }
+            }
+
+            HorizontalLayout {
+                spacing: Theme.spacing-sm;
+                alignment: end;
+
+                StatusBadge {
+                    state: root.item.state;
+                    y: (parent.height - self.height) / 2;
+                }
+
+                if root.item.can-pause : ActionButton {
+                    label: "Pause";
+                    y: (parent.height - self.height) / 2;
+                    clicked => { root.pause-clicked(root.item.id); }
+                }
+
+                if root.item.can-resume : ActionButton {
+                    label: "Resume";
+                    text-color: Theme.accent;
+                    hover-bg: Theme.accent-subtle;
+                    hover-text: Theme.text-primary;
+                    y: (parent.height - self.height) / 2;
+                    clicked => { root.resume-clicked(root.item.id); }
+                }
+
+                if root.item.can-cancel : ActionButton {
+                    label: "Cancel";
+                    hover-text: Theme.warning;
+                    y: (parent.height - self.height) / 2;
+                    clicked => { root.cancel-clicked(root.item.id); }
+                }
+
+                if root.item.is-completed : ActionButton {
+                    label: "Open File";
+                    text-color: Theme.success;
+                    hover-bg: #22c55e22;
+                    hover-text: Theme.success;
+                    y: (parent.height - self.height) / 2;
+                    clicked => { root.open-file-clicked(root.item.id); }
+                }
+
+                if root.item.is-completed : ActionButton {
+                    label: "Open Folder";
+                    y: (parent.height - self.height) / 2;
+                    clicked => { root.open-folder-clicked(root.item.id); }
+                }
+
+                if root.item.is-failed : ActionButton {
+                    label: "Retry";
+                    text-color: Theme.accent;
+                    hover-bg: Theme.accent-subtle;
+                    hover-text: Theme.text-primary;
+                    y: (parent.height - self.height) / 2;
+                    clicked => { root.retry-clicked(root.item.id); }
+                }
+
+                ActionButton {
+                    label: "Remove";
+                    text-color: Theme.text-muted;
+                    hover-bg: #ef444422;
+                    hover-text: Theme.danger;
+                    y: (parent.height - self.height) / 2;
+                    clicked => { root.remove-clicked(root.item.id); }
+                }
+            }
+        }
+
+        // Progress bar
+        ProgressBar {
+            progress: root.item.progress;
+            accent-color: root.bar-color;
+        }
+
+        // Metadata row: size, speed, ETA
+        HorizontalLayout {
+            spacing: Theme.spacing-md;
+
+            Text {
+                text: root.item.size-text != ""
+                    ? (root.item.downloaded-text + " / " + root.item.size-text)
+                    : root.item.downloaded-text;
+                color: Theme.text-secondary;
+                font-size: 12px;
+                horizontal-stretch: 1;
+            }
+
+            if root.item.speed-text != "" : Text {
+                text: root.item.speed-text;
+                color: Theme.info;
+                font-size: 12px;
+                font-weight: 500;
+            }
+
+            if root.item.eta-text != "" : Text {
+                text: "ETA " + root.item.eta-text;
+                color: Theme.text-muted;
+                font-size: 12px;
+            }
+        }
+
+        // Error banner when failed
+        if root.item.is-failed && root.item.error-message != "" : Rectangle {
+            background: #ef444418;
+            border-radius: Theme.radius-sm;
+            border-width: 1px;
+            border-color: #ef444440;
+
+            HorizontalLayout {
+                padding: Theme.spacing-sm;
+                padding-left: Theme.spacing-md;
+                padding-right: Theme.spacing-md;
+
+                Text {
+                    text: root.item.error-message;
+                    color: Theme.danger;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}

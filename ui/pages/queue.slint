@@ -1,0 +1,101 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { DownloadItemData } from "../types.slint";
+import { DownloadItem } from "../components/download_item.slint";
+
+export component QueuePage inherits Rectangle {
+    in property <[DownloadItemData]> downloads;
+    in property <int> queued-count: 0;
+
+    callback pause-download(string);
+    callback resume-download(string);
+    callback cancel-download(string);
+    callback retry-download(string);
+    callback remove-download(string);
+    callback open-file(string);
+    callback open-folder(string);
+
+    background: transparent;
+
+    VerticalLayout {
+        padding: Theme.spacing-xl;
+        spacing: Theme.spacing-lg;
+
+        HorizontalLayout {
+            VerticalLayout {
+                spacing: Theme.spacing-xs;
+                horizontal-stretch: 1;
+
+                Text {
+                    text: "Queue";
+                    color: Theme.text-primary;
+                    font-size: 22px;
+                    font-weight: 700;
+                }
+
+                Text {
+                    text: "Downloads waiting for an available transfer slot.";
+                    color: Theme.text-secondary;
+                    font-size: 13px;
+                }
+            }
+
+            Text {
+                text: root.queued-count + " queued";
+                color: Theme.text-muted;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+        }
+
+        if root.queued-count == 0 : Rectangle {
+            vertical-stretch: 1;
+            border-radius: Theme.radius-lg;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border-subtle;
+
+            VerticalLayout {
+                alignment: center;
+                spacing: Theme.spacing-xs;
+
+                Text {
+                    text: "Queue is empty";
+                    color: Theme.text-primary;
+                    font-size: 16px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                }
+
+                Text {
+                    text: "Downloads waiting for concurrency slots will appear here.";
+                    color: Theme.text-secondary;
+                    font-size: 13px;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+
+        if root.queued-count > 0 : ScrollView {
+            vertical-stretch: 1;
+
+            VerticalLayout {
+                spacing: Theme.spacing-md;
+                padding-right: Theme.spacing-sm;
+
+                for item in root.downloads : VerticalLayout {
+                    if item.state == "Queued" : DownloadItem {
+                        item: item;
+                        pause-clicked(id) => { root.pause-download(id); }
+                        resume-clicked(id) => { root.resume-download(id); }
+                        cancel-clicked(id) => { root.cancel-download(id); }
+                        retry-clicked(id) => { root.retry-download(id); }
+                        remove-clicked(id) => { root.remove-download(id); }
+                        open-file-clicked(id) => { root.open-file(id); }
+                        open-folder-clicked(id) => { root.open-folder(id); }
+                    }
+                }
+            }
+        }
+    }
+}

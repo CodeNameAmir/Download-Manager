@@ -1,0 +1,25 @@
+import { Theme } from "../theme.slint";
+
+export component ProgressBar inherits Rectangle {
+    in property <float> progress: 0.0;
+    in property <color> accent-color: Theme.accent;
+
+    height: 6px;
+    border-radius: root.height / 2;
+    background: Theme.surface-hover;
+    clip: true;
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        height: parent.height;
+        width: parent.width * clamp(root.progress, 0.0, 1.0);
+        border-radius: parent.border-radius;
+        background: root.accent-color;
+
+        animate width {
+            duration: 150ms;
+            easing: ease-out;
+        }
+    }
+}

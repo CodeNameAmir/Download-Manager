@@ -1,0 +1,161 @@
+import { LineEdit, ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { DownloadItemData } from "../types.slint";
+import { DownloadItem } from "../components/download_item.slint";
+
+export component DownloadsPage inherits Rectangle {
+    in property <[DownloadItemData]> downloads;
+    in-out property <string> search-query: "";
+
+    callback search-changed(string);
+    callback pause-all();
+    callback resume-all();
+    callback pause-download(string);
+    callback resume-download(string);
+    callback cancel-download(string);
+    callback retry-download(string);
+    callback remove-download(string);
+    callback open-file(string);
+    callback open-folder(string);
+
+    background: transparent;
+
+    VerticalLayout {
+        padding: Theme.spacing-xl;
+        spacing: Theme.spacing-lg;
+
+        HorizontalLayout {
+            spacing: Theme.spacing-md;
+
+            VerticalLayout {
+                spacing: Theme.spacing-xs;
+                horizontal-stretch: 1;
+
+                Text {
+                    text: "Downloads";
+                    color: Theme.text-primary;
+                    font-size: 22px;
+                    font-weight: 700;
+                }
+
+                Text {
+                    text: "All tracked downloads across every state.";
+                    color: Theme.text-secondary;
+                    font-size: 13px;
+                }
+            }
+
+            Rectangle {
+                width: 96px;
+                height: 32px;
+                border-radius: Theme.radius-sm;
+                background: pa-ta.has-hover ? Theme.surface-hover : Theme.surface-elevated;
+                border-width: 1px;
+                border-color: Theme.border;
+                y: (parent.height - self.height) / 2;
+
+                Text {
+                    text: "Pause All";
+                    color: Theme.text-primary;
+                    font-size: 12px;
+                    font-weight: 500;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                pa-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.pause-all(); }
+                }
+            }
+
+            Rectangle {
+                width: 104px;
+                height: 32px;
+                border-radius: Theme.radius-sm;
+                background: ra-ta.has-hover ? Theme.accent-hover : Theme.accent;
+                y: (parent.height - self.height) / 2;
+
+                Text {
+                    text: "Resume All";
+                    color: Theme.text-primary;
+                    font-size: 12px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                ra-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.resume-all(); }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: Theme.spacing-md;
+
+            LineEdit {
+                horizontal-stretch: 1;
+                placeholder-text: "Filter by file name or hostname...";
+                text <=> root.search-query;
+                edited(val) => { root.search-changed(val); }
+            }
+
+            Text {
+                text: root.downloads.length + " items";
+                color: Theme.text-muted;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+        }
+
+        if root.downloads.length == 0 : Rectangle {
+            vertical-stretch: 1;
+            border-radius: Theme.radius-lg;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border-subtle;
+
+            VerticalLayout {
+                alignment: center;
+                spacing: Theme.spacing-xs;
+
+                Text {
+                    text: "No downloads";
+                    color: Theme.text-primary;
+                    font-size: 16px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                }
+
+                Text {
+                    text: "Add a new download from the sidebar to see it here.";
+                    color: Theme.text-secondary;
+                    font-size: 13px;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+
+        if root.downloads.length > 0 : ScrollView {
+            vertical-stretch: 1;
+
+            VerticalLayout {
+                spacing: Theme.spacing-md;
+                padding-right: Theme.spacing-sm;
+
+                for item in root.downloads : DownloadItem {
+                    item: item;
+                    pause-clicked(id) => { root.pause-download(id); }
+                    resume-clicked(id) => { root.resume-download(id); }
+                    cancel-clicked(id) => { root.cancel-download(id); }
+                    retry-clicked(id) => { root.retry-download(id); }
+                    remove-clicked(id) => { root.remove-download(id); }
+                    open-file-clicked(id) => { root.open-file(id); }
+                    open-folder-clicked(id) => { root.open-folder(id); }
+                }
+            }
+        }
+    }
+}

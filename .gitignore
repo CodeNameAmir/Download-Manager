@@ -1,0 +1,22 @@
+# Rust / Cargo build artifacts
+/target/
+
+# SQLite databases and temporary download files
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.part
+
+# IDE / OS metadata
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Environment / local overrides
+.env
+.env.local

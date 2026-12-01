@@ -1,0 +1,213 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { DashboardStats, DownloadItemData } from "../types.slint";
+import { DownloadItem } from "../components/download_item.slint";
+
+component StatCard inherits Rectangle {
+    in property <string> title;
+    in property <string> value;
+    in property <color> accent-color: Theme.accent;
+
+    height: 88px;
+    border-radius: Theme.radius-md;
+    background: Theme.surface-elevated;
+    border-width: 1px;
+    border-color: Theme.border-subtle;
+
+    VerticalLayout {
+        padding: Theme.spacing-lg;
+        spacing: Theme.spacing-xs;
+        alignment: space-between;
+
+        HorizontalLayout {
+            spacing: Theme.spacing-sm;
+
+            Rectangle {
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: root.accent-color;
+                y: (parent.height - self.height) / 2;
+            }
+
+            Text {
+                text: root.title;
+                color: Theme.text-secondary;
+                font-size: 12px;
+                font-weight: 500;
+            }
+        }
+
+        Text {
+            text: root.value;
+            color: Theme.text-primary;
+            font-size: 22px;
+            font-weight: 700;
+            overflow: elide;
+        }
+    }
+}
+
+export component DashboardPage inherits Rectangle {
+    in property <DashboardStats> stats;
+    in property <[DownloadItemData]> downloads;
+
+    callback new-download-clicked();
+    callback pause-download(string);
+    callback resume-download(string);
+    callback cancel-download(string);
+    callback retry-download(string);
+    callback remove-download(string);
+    callback open-file(string);
+    callback open-folder(string);
+
+    background: transparent;
+
+    VerticalLayout {
+        padding: Theme.spacing-xl;
+        spacing: Theme.spacing-xl;
+
+        // Page Header
+        VerticalLayout {
+            spacing: Theme.spacing-xs;
+
+            Text {
+                text: "Dashboard";
+                color: Theme.text-primary;
+                font-size: 22px;
+                font-weight: 700;
+            }
+
+            Text {
+                text: "Overview of active transfers, queue depth, and recent activity.";
+                color: Theme.text-secondary;
+                font-size: 13px;
+            }
+        }
+
+        // Summary Cards
+        HorizontalLayout {
+            spacing: Theme.spacing-md;
+
+            StatCard {
+                horizontal-stretch: 1;
+                title: "Active Downloads";
+                value: root.stats.active-count;
+                accent-color: Theme.accent;
+            }
+
+            StatCard {
+                horizontal-stretch: 1;
+                title: "Aggregate Speed";
+                value: root.stats.total-speed-text != "" ? root.stats.total-speed-text : "0 B/s";
+                accent-color: Theme.info;
+            }
+
+            StatCard {
+                horizontal-stretch: 1;
+                title: "Queue Status";
+                value: root.stats.queued-count;
+                accent-color: Theme.warning;
+            }
+
+            StatCard {
+                horizontal-stretch: 1;
+                title: "Completed";
+                value: root.stats.completed-count;
+                accent-color: Theme.success;
+            }
+        }
+
+        // Recent / Active Downloads Header
+        HorizontalLayout {
+            Text {
+                text: "Recent & Active Downloads";
+                color: Theme.text-primary;
+                font-size: 15px;
+                font-weight: 600;
+                horizontal-stretch: 1;
+            }
+
+            Text {
+                text: root.downloads.length + " total";
+                color: Theme.text-muted;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+        }
+
+        // Downloads List or Empty State
+        if root.downloads.length == 0 : Rectangle {
+            vertical-stretch: 1;
+            border-radius: Theme.radius-lg;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border-subtle;
+
+            VerticalLayout {
+                alignment: center;
+                spacing: Theme.spacing-md;
+
+                Text {
+                    text: "No downloads yet";
+                    color: Theme.text-primary;
+                    font-size: 16px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                }
+
+                Text {
+                    text: "Click \"+ New Download\" to start downloading a file.";
+                    color: Theme.text-secondary;
+                    font-size: 13px;
+                    horizontal-alignment: center;
+                }
+
+                HorizontalLayout {
+                    alignment: center;
+
+                    Rectangle {
+                        width: 150px;
+                        height: 36px;
+                        border-radius: Theme.radius-md;
+                        background: empty-ta.has-hover ? Theme.accent-hover : Theme.accent;
+
+                        Text {
+                            text: "+ New Download";
+                            color: #ffffff;
+                            font-size: 13px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+
+                        empty-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.new-download-clicked(); }
+                        }
+                    }
+                }
+            }
+        }
+
+        if root.downloads.length > 0 : ScrollView {
+            vertical-stretch: 1;
+
+            VerticalLayout {
+                spacing: Theme.spacing-md;
+                padding-right: Theme.spacing-sm;
+
+                for item in root.downloads : DownloadItem {
+                    item: item;
+                    pause-clicked(id) => { root.pause-download(id); }
+                    resume-clicked(id) => { root.resume-download(id); }
+                    cancel-clicked(id) => { root.cancel-download(id); }
+                    retry-clicked(id) => { root.retry-download(id); }
+                    remove-clicked(id) => { root.remove-download(id); }
+                    open-file-clicked(id) => { root.open-file(id); }
+                    open-folder-clicked(id) => { root.open-folder(id); }
+                }
+            }
+        }
+    }
+}

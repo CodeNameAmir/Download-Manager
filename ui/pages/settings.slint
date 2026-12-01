@@ -1,0 +1,298 @@
+import { CheckBox, ScrollView, SpinBox } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { SettingsData } from "../types.slint";
+
+component SettingRow inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+
+    background: transparent;
+
+    HorizontalLayout {
+        spacing: Theme.spacing-lg;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            alignment: center;
+
+            Text {
+                text: root.title;
+                color: Theme.text-primary;
+                font-size: 13px;
+                font-weight: 600;
+            }
+
+            Text {
+                text: root.description;
+                color: Theme.text-secondary;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+
+        @children
+    }
+}
+
+export component SettingsPage inherits Rectangle {
+    in-out property <SettingsData> settings;
+
+    callback pick-folder();
+    callback save-settings(SettingsData);
+
+    background: transparent;
+
+    VerticalLayout {
+        padding: Theme.spacing-xl;
+        spacing: Theme.spacing-lg;
+
+        // Header
+        VerticalLayout {
+            spacing: Theme.spacing-xs;
+
+            Text {
+                text: "Settings";
+                color: Theme.text-primary;
+                font-size: 22px;
+                font-weight: 700;
+            }
+
+            Text {
+                text: "Configure concurrency, storage location, retries, and connection behavior.";
+                color: Theme.text-secondary;
+                font-size: 13px;
+            }
+        }
+
+        ScrollView {
+            vertical-stretch: 1;
+
+            VerticalLayout {
+                spacing: Theme.spacing-lg;
+                padding-right: Theme.spacing-sm;
+
+                // General & Storage Card
+                Rectangle {
+                    border-radius: Theme.radius-md;
+                    background: Theme.surface-elevated;
+                    border-width: 1px;
+                    border-color: Theme.border-subtle;
+
+                    VerticalLayout {
+                        padding: Theme.spacing-lg;
+                        spacing: Theme.spacing-lg;
+
+                        Text {
+                            text: "General & Storage";
+                            color: Theme.text-primary;
+                            font-size: 15px;
+                            font-weight: 600;
+                        }
+
+                        SettingRow {
+                            title: "Default Download Directory";
+                            description: "Destination folder used when no custom folder is chosen.";
+
+                            HorizontalLayout {
+                                spacing: Theme.spacing-sm;
+                                alignment: end;
+
+                                Rectangle {
+                                    width: 260px;
+                                    height: 34px;
+                                    border-radius: Theme.radius-sm;
+                                    background: Theme.surface;
+                                    border-width: 1px;
+                                    border-color: Theme.border;
+                                    y: (parent.height - self.height) / 2;
+
+                                    HorizontalLayout {
+                                        padding-left: Theme.spacing-md;
+                                        padding-right: Theme.spacing-md;
+
+                                        Text {
+                                            text: root.settings.default-dir != "" ? root.settings.default-dir : "Not configured";
+                                            color: root.settings.default-dir != "" ? Theme.text-primary : Theme.text-muted;
+                                            font-size: 12px;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                    }
+                                }
+
+                                Rectangle {
+                                    width: 90px;
+                                    height: 34px;
+                                    border-radius: Theme.radius-sm;
+                                    background: browse-ta.has-hover ? Theme.surface-hover : Theme.surface;
+                                    border-width: 1px;
+                                    border-color: Theme.border;
+                                    y: (parent.height - self.height) / 2;
+
+                                    animate background { duration: 120ms; }
+
+                                    Text {
+                                        text: "Browse...";
+                                        color: Theme.text-primary;
+                                        font-size: 12px;
+                                        font-weight: 500;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+
+                                    browse-ta := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.pick-folder(); }
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            height: 1px;
+                            background: Theme.border-subtle;
+                        }
+
+                        SettingRow {
+                            title: "Max Concurrent Downloads";
+                            description: "Maximum number of files downloaded simultaneously.";
+
+                            SpinBox {
+                                width: 120px;
+                                minimum: 1;
+                                maximum: 16;
+                                value: root.settings.max-concurrent;
+                                edited(v) => {
+                                    root.settings.max-concurrent = v;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Network & Retries Card
+                Rectangle {
+                    border-radius: Theme.radius-md;
+                    background: Theme.surface-elevated;
+                    border-width: 1px;
+                    border-color: Theme.border-subtle;
+
+                    VerticalLayout {
+                        padding: Theme.spacing-lg;
+                        spacing: Theme.spacing-lg;
+
+                        Text {
+                            text: "Network & Retries";
+                            color: Theme.text-primary;
+                            font-size: 15px;
+                            font-weight: 600;
+                        }
+
+                        SettingRow {
+                            title: "Connection Timeout (seconds)";
+                            description: "Time before an unresponsive HTTP connection times out.";
+
+                            SpinBox {
+                                width: 120px;
+                                minimum: 5;
+                                maximum: 300;
+                                step-size: 5;
+                                value: root.settings.timeout-secs;
+                                edited(v) => {
+                                    root.settings.timeout-secs = v;
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            height: 1px;
+                            background: Theme.border-subtle;
+                        }
+
+                        SettingRow {
+                            title: "Max Retries";
+                            description: "Automatic retry attempts on transient network errors.";
+
+                            SpinBox {
+                                width: 120px;
+                                minimum: 0;
+                                maximum: 20;
+                                value: root.settings.max-retries;
+                                edited(v) => {
+                                    root.settings.max-retries = v;
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            height: 1px;
+                            background: Theme.border-subtle;
+                        }
+
+                        SettingRow {
+                            title: "Multi-Connection Downloads";
+                            description: "Split supported downloads into parallel byte-range segments.";
+
+                            CheckBox {
+                                checked: root.settings.multi-connection;
+                                toggled => {
+                                    root.settings.multi-connection = self.checked;
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            height: 1px;
+                            background: Theme.border-subtle;
+                        }
+
+                        SettingRow {
+                            title: "Connections Per Download";
+                            description: "Number of parallel segments when multi-connection is enabled.";
+
+                            SpinBox {
+                                width: 120px;
+                                minimum: 1;
+                                maximum: 16;
+                                enabled: root.settings.multi-connection;
+                                value: root.settings.connections-per-download;
+                                edited(v) => {
+                                    root.settings.connections-per-download = v;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Save button row
+                HorizontalLayout {
+                    alignment: end;
+
+                    Rectangle {
+                        width: 148px;
+                        height: 38px;
+                        border-radius: Theme.radius-md;
+                        background: save-ta.has-hover ? Theme.accent-hover : Theme.accent;
+
+                        animate background { duration: 120ms; }
+
+                        Text {
+                            text: "Save Settings";
+                            color: #ffffff;
+                            font-size: 13px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+
+                        save-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.save-settings(root.settings); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

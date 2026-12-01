@@ -1,0 +1,126 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { DownloadItemData } from "../types.slint";
+import { DownloadItem } from "../components/download_item.slint";
+
+export component CompletedPage inherits Rectangle {
+    in property <[DownloadItemData]> downloads;
+    in property <int> completed-count: 0;
+
+    callback clear-completed();
+    callback pause-download(string);
+    callback resume-download(string);
+    callback cancel-download(string);
+    callback retry-download(string);
+    callback remove-download(string);
+    callback open-file(string);
+    callback open-folder(string);
+
+    background: transparent;
+
+    VerticalLayout {
+        padding: Theme.spacing-xl;
+        spacing: Theme.spacing-lg;
+
+        HorizontalLayout {
+            VerticalLayout {
+                spacing: Theme.spacing-xs;
+                horizontal-stretch: 1;
+
+                Text {
+                    text: "Completed";
+                    color: Theme.text-primary;
+                    font-size: 22px;
+                    font-weight: 700;
+                }
+
+                Text {
+                    text: "Finished downloads ready to open or inspect.";
+                    color: Theme.text-secondary;
+                    font-size: 13px;
+                }
+            }
+
+            Text {
+                text: root.completed-count + " completed";
+                color: Theme.text-muted;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+
+            if root.completed-count > 0 : Rectangle {
+                width: 124px;
+                height: 32px;
+                border-radius: Theme.radius-sm;
+                background: cc-ta.has-hover ? Theme.surface-hover : Theme.surface-elevated;
+                border-width: 1px;
+                border-color: Theme.border;
+                y: (parent.height - self.height) / 2;
+
+                Text {
+                    text: "Clear Completed";
+                    color: Theme.text-secondary;
+                    font-size: 12px;
+                    font-weight: 500;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                cc-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.clear-completed(); }
+                }
+            }
+        }
+
+        if root.completed-count == 0 : Rectangle {
+            vertical-stretch: 1;
+            border-radius: Theme.radius-lg;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border-subtle;
+
+            VerticalLayout {
+                alignment: center;
+                spacing: Theme.spacing-xs;
+
+                Text {
+                    text: "No completed downloads";
+                    color: Theme.text-primary;
+                    font-size: 16px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                }
+
+                Text {
+                    text: "Finished files will appear here with quick open actions.";
+                    color: Theme.text-secondary;
+                    font-size: 13px;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+
+        if root.completed-count > 0 : ScrollView {
+            vertical-stretch: 1;
+
+            VerticalLayout {
+                spacing: Theme.spacing-md;
+                padding-right: Theme.spacing-sm;
+
+                for item in root.downloads : VerticalLayout {
+                    if item.is-completed : DownloadItem {
+                        item: item;
+                        pause-clicked(id) => { root.pause-download(id); }
+                        resume-clicked(id) => { root.resume-download(id); }
+                        cancel-clicked(id) => { root.cancel-download(id); }
+                        retry-clicked(id) => { root.retry-download(id); }
+                        remove-clicked(id) => { root.remove-download(id); }
+                        open-file-clicked(id) => { root.open-file(id); }
+                        open-folder-clicked(id) => { root.open-folder(id); }
+                    }
+                }
+            }
+        }
+    }
+}

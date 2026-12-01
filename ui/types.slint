@@ -1,0 +1,36 @@
+// Shared data models exchanged between Rust backend and Slint UI.
+
+export struct DownloadItemData {
+    id: string,
+    file-name: string,
+    hostname: string,
+    size-text: string,
+    downloaded-text: string,
+    progress: float,
+    speed-text: string,
+    eta-text: string,
+    state: string,
+    error-message: string,
+    can-pause: bool,
+    can-resume: bool,
+    can-cancel: bool,
+    is-completed: bool,
+    is-failed: bool,
+}
+
+export struct DashboardStats {
+    active-count: int,
+    queued-count: int,
+    completed-count: int,
+    failed-count: int,
+    total-speed-text: string,
+}
+
+export struct SettingsData {
+    max-concurrent: int,
+    default-dir: string,
+    timeout-secs: int,
+    max-retries: int,
+    multi-connection: bool,
+    connections-per-download: int,
+}

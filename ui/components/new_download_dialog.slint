@@ -1,0 +1,213 @@
+import { LineEdit } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+
+export component NewDownloadDialog inherits Rectangle {
+    in-out property <string> url: "";
+    in-out property <string> filename: "";
+    in property <string> destination: "";
+
+    callback browse-clicked();
+    callback cancel-clicked();
+    callback start-clicked(string, string, string);
+
+    // Semi-transparent modal backdrop
+    background: #000000aa;
+
+    // Swallow background clicks so underlying UI is non-interactive
+    TouchArea {
+        clicked => { }
+    }
+
+    Rectangle {
+        width: 520px;
+        background: Theme.surface-elevated;
+        border-radius: Theme.radius-lg;
+        border-width: 1px;
+        border-color: Theme.border;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+
+        // Swallow clicks inside the modal card
+        TouchArea { }
+
+        VerticalLayout {
+            padding: Theme.spacing-xl;
+            spacing: Theme.spacing-lg;
+
+            // Modal header
+            VerticalLayout {
+                spacing: Theme.spacing-xs;
+
+                Text {
+                    text: "New Download";
+                    color: Theme.text-primary;
+                    font-size: 18px;
+                    font-weight: 700;
+                }
+
+                Text {
+                    text: "Enter the HTTP/HTTPS URL and destination folder.";
+                    color: Theme.text-secondary;
+                    font-size: 12px;
+                }
+            }
+
+            // URL field
+            VerticalLayout {
+                spacing: Theme.spacing-xs;
+
+                Text {
+                    text: "Download URL";
+                    color: Theme.text-secondary;
+                    font-size: 12px;
+                    font-weight: 600;
+                }
+
+                LineEdit {
+                    text <=> root.url;
+                    placeholder-text: "https://example.com/archive.zip";
+                    height: 36px;
+                }
+            }
+
+            // Optional filename field
+            VerticalLayout {
+                spacing: Theme.spacing-xs;
+
+                Text {
+                    text: "Custom File Name (optional)";
+                    color: Theme.text-secondary;
+                    font-size: 12px;
+                    font-weight: 600;
+                }
+
+                LineEdit {
+                    text <=> root.filename;
+                    placeholder-text: "Leave blank to auto-detect from server";
+                    height: 36px;
+                }
+            }
+
+            // Destination folder display + Browse button
+            VerticalLayout {
+                spacing: Theme.spacing-xs;
+
+                Text {
+                    text: "Destination Folder";
+                    color: Theme.text-secondary;
+                    font-size: 12px;
+                    font-weight: 600;
+                }
+
+                HorizontalLayout {
+                    spacing: Theme.spacing-sm;
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        height: 36px;
+                        border-radius: Theme.radius-sm;
+                        background: Theme.surface;
+                        border-width: 1px;
+                        border-color: Theme.border;
+
+                        HorizontalLayout {
+                            padding-left: Theme.spacing-md;
+                            padding-right: Theme.spacing-md;
+
+                            Text {
+                                text: root.destination != "" ? root.destination : "Default download directory";
+                                color: root.destination != "" ? Theme.text-primary : Theme.text-muted;
+                                font-size: 12px;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        width: 96px;
+                        height: 36px;
+                        border-radius: Theme.radius-sm;
+                        background: browse-ta.has-hover ? Theme.surface-hover : Theme.surface;
+                        border-width: 1px;
+                        border-color: Theme.border;
+
+                        animate background { duration: 120ms; }
+
+                        Text {
+                            text: "Browse...";
+                            color: Theme.text-primary;
+                            font-size: 12px;
+                            font-weight: 500;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+
+                        browse-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.browse-clicked(); }
+                        }
+                    }
+                }
+            }
+
+            // Action footer
+            HorizontalLayout {
+                spacing: Theme.spacing-sm;
+                alignment: end;
+
+                Rectangle {
+                    width: 96px;
+                    height: 36px;
+                    border-radius: Theme.radius-md;
+                    background: cancel-ta.has-hover ? Theme.surface-hover : Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.border;
+
+                    animate background { duration: 120ms; }
+
+                    Text {
+                        text: "Cancel";
+                        color: Theme.text-secondary;
+                        font-size: 13px;
+                        font-weight: 500;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    cancel-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.cancel-clicked(); }
+                    }
+                }
+
+                Rectangle {
+                    width: 144px;
+                    height: 36px;
+                    border-radius: Theme.radius-md;
+                    background: root.url == "" ? Theme.accent-subtle : (start-ta.has-hover ? Theme.accent-hover : Theme.accent);
+
+                    animate background { duration: 120ms; }
+
+                    Text {
+                        text: "Start Download";
+                        color: root.url == "" ? Theme.text-muted : #ffffff;
+                        font-size: 13px;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    start-ta := TouchArea {
+                        mouse-cursor: root.url == "" ? default : pointer;
+                        clicked => {
+                            if root.url != "" {
+                                root.start-clicked(root.url, root.filename, root.destination);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
