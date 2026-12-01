@@ -10,7 +10,7 @@ use url::Url;
 use crate::domain::{Download, DownloadId, DownloadState, PersistenceError};
 use crate::persistence::database::Database;
 
-const SELECT_COLUMNS: &str = "id, url, file_name, destination, total_bytes, downloaded_bytes, state, etag, last_modified, error_message, created_at, updated_at";
+const SELECT_COLUMNS: &str = "id, url, file_name, destination, total_bytes, downloaded_bytes, state, etag, last_modified, error_message, created_at, updated_at, file_name_custom";
 
 /// Async repository encapsulating all SQLite operations for [`Download`] entities.
 #[derive(Clone)]
@@ -38,14 +38,16 @@ impl DownloadRepository {
         let error_message = download.error_message.clone();
         let created_at = download.created_at.to_rfc3339();
         let updated_at = download.updated_at.to_rfc3339();
+        let file_name_custom = i64::from(download.file_name_custom);
 
         self.db
             .call(move |conn| {
                 conn.execute(
                     "INSERT INTO downloads (
                         id, url, file_name, destination, total_bytes, downloaded_bytes,
-                        state, etag, last_modified, error_message, created_at, updated_at
-                    ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                        state, etag, last_modified, error_message, created_at, updated_at,
+                        file_name_custom
+                    ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
                     params![
                         id,
                         url,
@@ -58,7 +60,8 @@ impl DownloadRepository {
                         last_modified,
                         error_message,
                         created_at,
-                        updated_at
+                        updated_at,
+                        file_name_custom
                     ],
                 )?;
                 Ok(())
@@ -279,6 +282,7 @@ fn row_to_download(row: &Row<'_>) -> Result<Download, PersistenceError> {
     let error_message: Option<String> = row.get(9)?;
     let created_at_str: String = row.get(10)?;
     let updated_at_str: String = row.get(11)?;
+    let file_name_custom: bool = row.get(12)?;
 
     let url = Url::parse(&url_str)
         .map_err(|e| PersistenceError::InvalidState(format!("invalid url '{url_str}': {e}")))?;
@@ -294,6 +298,7 @@ fn row_to_download(row: &Row<'_>) -> Result<Download, PersistenceError> {
         id: DownloadId(id),
         url,
         file_name,
+        file_name_custom,
         destination: PathBuf::from(dest_str),
         total_bytes,
         downloaded_bytes,
@@ -343,6 +348,7 @@ mod tests {
             id: DownloadId(id.to_owned()),
             url: Url::parse("https://example.com/archive.tar.gz").expect("valid url"),
             file_name: "archive.tar.gz".to_owned(),
+            file_name_custom: true,
             destination: PathBuf::from("/tmp/archive.tar.gz"),
             total_bytes: Some(1_024),
             downloaded_bytes: 256,
@@ -376,6 +382,7 @@ mod tests {
         assert_eq!(fetched.id, dl.id);
         assert_eq!(fetched.url, dl.url);
         assert_eq!(fetched.file_name, dl.file_name);
+        assert_eq!(fetched.file_name_custom, dl.file_name_custom);
         assert_eq!(fetched.destination, dl.destination);
         assert_eq!(fetched.total_bytes, dl.total_bytes);
         assert_eq!(fetched.downloaded_bytes, dl.downloaded_bytes);

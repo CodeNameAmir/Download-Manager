@@ -5,7 +5,14 @@ use crate::domain::errors::DomainError;
 const MAX_FILENAME_BYTES: usize = 255;
 
 const EXECUTABLE_EXTENSIONS: &[&str] = &[
-    "exe", "msi", "bat", "cmd", "ps1", "sh", "appimage", "deb", "rpm", "bin", "run", "vbs", "js",
+    "exe", "msi", "msix", "bat", "cmd", "ps1", "sh", "appimage", "deb", "rpm", "bin", "run", "vbs",
+    "js", "scr", "lnk", "pif", "reg", "cpl",
+];
+
+/// Windows device names that cannot be used as file or directory names.
+const WINDOWS_RESERVED_NAMES: &[&str] = &[
+    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
+    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
 ];
 
 /// Validates that `input` is a non-empty `http` or `https` URL with a valid host.
@@ -44,6 +51,29 @@ pub fn redact_url_for_logging(url: &url::Url) -> String {
     redacted.to_string()
 }
 
+/// Replaces any occurrence of `url` (including its query string and credentials)
+/// inside `message` with the redacted form, so error text can be logged, persisted,
+/// or shown in the UI without leaking tokens.
+pub fn redact_url_in_message(message: &str, url: &url::Url) -> String {
+    let full = url.as_str();
+    let redacted = redact_url_for_logging(url);
+    if full.is_empty() || full == redacted {
+        return message.to_owned();
+    }
+    message.replace(full, &redacted)
+}
+
+fn is_windows_reserved_name(name: &str) -> bool {
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or(name)
+        .trim_end_matches([' ', '.']);
+    WINDOWS_RESERVED_NAMES
+        .iter()
+        .any(|reserved| stem.eq_ignore_ascii_case(reserved))
+}
+
 /// Sanitizes a filename by removing path separators, control characters, and Windows-reserved
 /// characters, trimming whitespace/dots, rejecting `.` and `..`, and truncating to <= 255 bytes.
 pub fn sanitize_filename(name: &str) -> Result<String, DomainError> {
@@ -69,7 +99,15 @@ pub fn sanitize_filename(name: &str) -> Result<String, DomainError> {
         ));
     }
 
-    Ok(truncate_utf8_preserving_ext(cleaned, MAX_FILENAME_BYTES))
+    // Windows treats device names like `CON.txt` as reserved; prefix them so the
+    // download still succeeds instead of failing at file creation time.
+    let cleaned = if is_windows_reserved_name(cleaned) {
+        format!("_{cleaned}")
+    } else {
+        cleaned.to_string()
+    };
+
+    Ok(truncate_utf8_preserving_ext(&cleaned, MAX_FILENAME_BYTES))
 }
 
 fn truncate_utf8_preserving_ext(name: &str, max_bytes: usize) -> String {
@@ -217,6 +255,20 @@ mod tests {
     }
 
     #[test]
+    fn redact_url_in_message_removes_tokens() {
+        let url =
+            url::Url::parse("https://example.com/file.bin?token=secret123").expect("valid url");
+        let message =
+            "error sending request for url (https://example.com/file.bin?token=secret123)";
+        let sanitized = redact_url_in_message(message, &url);
+        assert!(!sanitized.contains("secret123"));
+        assert!(sanitized.contains("https://example.com/file.bin"));
+
+        // A message that does not mention the URL is returned unchanged.
+        assert_eq!(redact_url_in_message("timed out", &url), "timed out");
+    }
+
+    #[test]
     fn sanitize_filename_cleans_and_validates() {
         assert_eq!(sanitize_filename("report.pdf").unwrap(), "report.pdf");
         assert_eq!(
@@ -234,6 +286,18 @@ mod tests {
         assert!(sanitize_filename("..").is_err());
         assert!(sanitize_filename("...").is_err());
         assert!(sanitize_filename("///").is_err());
+    }
+
+    #[test]
+    fn sanitize_filename_prefixes_windows_reserved_names() {
+        assert_eq!(sanitize_filename("CON").unwrap(), "_CON");
+        assert_eq!(sanitize_filename("con.txt").unwrap(), "_con.txt");
+        assert_eq!(sanitize_filename("NUL.tar.gz").unwrap(), "_NUL.tar.gz");
+        assert_eq!(sanitize_filename("COM1.log").unwrap(), "_COM1.log");
+        assert_eq!(sanitize_filename("lpt9").unwrap(), "_lpt9");
+        // Non-reserved lookalikes are untouched.
+        assert_eq!(sanitize_filename("console.txt").unwrap(), "console.txt");
+        assert_eq!(sanitize_filename("COM10.txt").unwrap(), "COM10.txt");
     }
 
     #[test]
@@ -285,6 +349,12 @@ mod tests {
             "install.run",
             "macro.vbs",
             "script.js",
+            "screensaver.scr",
+            "shortcut.lnk",
+            "program.pif",
+            "registry.reg",
+            "control.cpl",
+            "installer.msix",
         ] {
             assert!(
                 is_executable_file(Path::new(name)),

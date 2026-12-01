@@ -52,8 +52,8 @@ export component DownloadItem inherits Rectangle {
     property <color> bar-color:
         root.item.is-completed ? Theme.success :
         root.item.is-failed ? Theme.danger :
-        root.item.state == "Preparing" ? Theme.info :
-        (root.item.state == "Paused" || root.item.state == "Pausing" || root.item.state == "Retrying") ? Theme.warning :
+        root.item.state == "preparing" ? Theme.info :
+        (root.item.state == "paused" || root.item.state == "pausing" || root.item.state == "retrying") ? Theme.warning :
         Theme.accent;
 
     background: Theme.surface-elevated;
@@ -95,6 +95,7 @@ export component DownloadItem inherits Rectangle {
 
                 StatusBadge {
                     state: root.item.state;
+                    label: root.item.state-label;
                     y: (parent.height - self.height) / 2;
                 }
 

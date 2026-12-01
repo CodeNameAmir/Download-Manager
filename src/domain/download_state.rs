@@ -36,6 +36,21 @@ impl DownloadState {
         }
     }
 
+    /// Returns a human-readable, capitalized state label for display in the UI.
+    pub fn display_name(&self) -> &'static str {
+        match self {
+            Self::Queued => "Queued",
+            Self::Preparing => "Preparing",
+            Self::Downloading => "Downloading",
+            Self::Pausing => "Pausing",
+            Self::Paused => "Paused",
+            Self::Retrying => "Retrying",
+            Self::Completed => "Completed",
+            Self::Failed => "Failed",
+            Self::Cancelled => "Cancelled",
+        }
+    }
+
     /// Returns `true` if the download is currently in an active/in-flight state.
     pub fn is_active(&self) -> bool {
         matches!(
@@ -335,6 +350,7 @@ mod tests {
         for state in ALL_STATES {
             let s = state.as_str();
             assert_eq!(state.to_string(), s);
+            assert_eq!(state.display_name().to_ascii_lowercase(), s);
             assert_eq!(DownloadState::from_str(s).unwrap(), state);
             assert_eq!(
                 DownloadState::from_str(&s.to_ascii_uppercase()).unwrap(),

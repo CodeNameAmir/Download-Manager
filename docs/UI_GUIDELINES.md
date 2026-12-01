@@ -58,8 +58,8 @@ This document defines the visual design tokens, typography, spacing, and interac
 ## 4. Spacing & Layout
 
 - **Base Grid:** `4px` unit; standard gaps are `8px`, `12px`, `16px`, and `24px`.
-- **Sidebar Width:** `200px` fixed on standard desktop widths (`>= 900px`), collapsible or compact on narrower windows.
-- **Minimum Window Size:** `840px × 560px` (default `1040px × 680px`).
+- **Sidebar Width:** `224px` fixed on standard desktop widths, collapsible or compact on narrower windows.
+- **Minimum Window Size:** `960px × 640px` (default `1120px × 720px`).
 - **Card / Row Padding:** `12px` vertical, `16px` horizontal.
 - **Border Radius:** `6px` for buttons and inputs; `8px` for cards and download rows; `999px` for progress bars and status badges.
 - **Progress Bar Height:** `6px` track (`#262C36`) with rounded fill (`accent-primary`).
@@ -84,6 +84,7 @@ Main sidebar items (ordered):
 - **Context-Aware Actions:**
   - `Downloading` / `Preparing`: show **Pause** and **Cancel**.
   - `Paused` / `Failed`: show **Resume** / **Retry** and **Cancel** / **Remove**.
+  - `Cancelled`: show **Remove** only.
   - `Completed`: show **Open File** and **Open Folder**.
 - **Long Strings:** File names and URLs must truncate cleanly with ellipsis (`...`) without pushing action buttons off-screen.
 - **Keyboard Accessibility:** All primary actions and navigation items must support Tab navigation and visible focus rings (`border-focus`).

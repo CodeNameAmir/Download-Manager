@@ -16,6 +16,55 @@ use common::{
 };
 
 #[tokio::test]
+async fn content_disposition_filename_is_adopted_for_fresh_downloads() {
+    let server = TestServer::start().await;
+    let payload = sample_bytes(32 * 1024);
+    server.set_route(
+        "/download.php",
+        RouteBehavior::FileWithDisposition {
+            data: payload.clone(),
+            disposition: "attachment; filename=\"report-2026.pdf\"".to_string(),
+        },
+    );
+
+    let dir = tempdir().expect("tempdir");
+    let download = make_download(&server.url("/download.php"), dir.path(), "download.php");
+    let old_final_path = download.file_path();
+    let old_part_path = download.part_file_path();
+    let resolved_path = dir.path().join("report-2026.pdf");
+
+    let client = build_http_client(10).expect("http client");
+    let (tx, mut rx) = mpsc::channel(64);
+    let control = DownloadControl::new();
+
+    run_download(download, client, RetryPolicy::new(1, 10), control, tx).await;
+
+    let events = collect_events_until_stopped(&mut rx, Duration::from_secs(5)).await;
+    assert!(events.iter().any(|e| matches!(
+        e,
+        DownloadEvent::FileNameResolved { file_name, .. } if file_name == "report-2026.pdf"
+    )));
+    assert!(events.iter().any(|e| matches!(
+        e,
+        DownloadEvent::StateChanged {
+            state: DownloadState::Completed,
+            ..
+        }
+    )));
+
+    assert!(!old_final_path.exists());
+    assert!(!old_part_path.exists());
+    assert!(
+        resolved_path.exists(),
+        "final file should use the suggested name"
+    );
+    let written = tokio::fs::read(&resolved_path)
+        .await
+        .expect("read resolved file");
+    assert_eq!(written, payload);
+}
+
+#[tokio::test]
 async fn successful_download_writes_final_file_and_removes_part() {
     let server = TestServer::start().await;
     let payload = sample_bytes(64 * 1024);

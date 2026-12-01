@@ -12,11 +12,15 @@ use tracing::{debug, info, warn};
 
 use crate::domain::{Download, DownloadId, DownloadState, EngineError};
 use crate::engine::file_writer::PartFileWriter;
-use crate::engine::http_client::{metadata_from_headers, probe_remote, RemoteMetadata};
+use crate::engine::http_client::{
+    metadata_from_headers, parse_content_range_start, probe_remote, RemoteMetadata,
+};
 use crate::engine::resume::{byte_range_header, evaluate_resume, ResumeDecision};
 use crate::engine::retry::{is_retryable, RetryPolicy};
 use crate::engine::segmented::{run_segmented_download, SegmentedOutcome, MIN_SEGMENTED_SIZE};
-use crate::utils::validation::redact_url_for_logging;
+use crate::utils::validation::{
+    redact_url_for_logging, redact_url_in_message, resolve_unique_filename, sanitize_filename,
+};
 
 /// Configuration for optional multi-connection segmented downloads.
 #[derive(Debug, Clone, Copy, Default)]
@@ -50,6 +54,11 @@ pub enum DownloadEvent {
     Completed {
         id: DownloadId,
         total_bytes: u64,
+    },
+    /// The engine adopted a server-suggested `Content-Disposition` file name.
+    FileNameResolved {
+        id: DownloadId,
+        file_name: String,
     },
 }
 
@@ -121,7 +130,7 @@ pub async fn run_download(
 
 /// Executes a single download with optional multi-connection segmented downloading.
 pub async fn run_download_with_options(
-    download: Download,
+    mut download: Download,
     client: reqwest::Client,
     retry_policy: RetryPolicy,
     multi: MultiConnectionOptions,
@@ -130,29 +139,23 @@ pub async fn run_download_with_options(
 ) {
     let id = download.id.clone();
     let safe_url = redact_url_for_logging(&download.url);
-    let part_path = download.part_file_path();
-    let final_path = download.file_path();
 
     emit_state(&event_tx, &id, DownloadState::Preparing, None).await;
 
     let mut attempt: u32 = 0;
     loop {
         if control.cancel_token.is_cancelled() {
-            handle_stopped(&event_tx, &id, &part_path, control.is_paused()).await;
+            handle_stopped(
+                &event_tx,
+                &id,
+                &download.part_file_path(),
+                control.is_paused(),
+            )
+            .await;
             return;
         }
 
-        match execute_attempt(
-            &download,
-            &client,
-            multi,
-            &control,
-            &event_tx,
-            &part_path,
-            &final_path,
-        )
-        .await
-        {
+        match execute_attempt(&mut download, &client, multi, &control, &event_tx).await {
             Ok(AttemptOutcome::Completed { total_bytes }) => {
                 info!(id = %id, url = %safe_url, total_bytes, "download completed");
                 let _ = event_tx
@@ -171,15 +174,22 @@ pub async fn run_download_with_options(
             }
             Ok(AttemptOutcome::Cancelled) => {
                 debug!(id = %id, url = %safe_url, "download cancelled");
-                let _ = tokio::fs::remove_file(&part_path).await;
+                let _ = tokio::fs::remove_file(download.part_file_path()).await;
                 emit_state(&event_tx, &id, DownloadState::Cancelled, None).await;
                 return;
             }
             Err(EngineError::Cancelled) => {
-                handle_stopped(&event_tx, &id, &part_path, control.is_paused()).await;
+                handle_stopped(
+                    &event_tx,
+                    &id,
+                    &download.part_file_path(),
+                    control.is_paused(),
+                )
+                .await;
                 return;
             }
             Err(err) => {
+                let message = redact_url_in_message(&err.to_string(), &download.url);
                 if is_retryable(&err) && attempt < retry_policy.max_retries {
                     let backoff = retry_policy.backoff_duration(attempt);
                     warn!(
@@ -188,29 +198,29 @@ pub async fn run_download_with_options(
                         attempt = attempt + 1,
                         max_retries = retry_policy.max_retries,
                         backoff_ms = backoff.as_millis() as u64,
-                        error = %err,
+                        error = %message,
                         "transient download error; scheduling retry"
                     );
-                    emit_state(
-                        &event_tx,
-                        &id,
-                        DownloadState::Retrying,
-                        Some(err.to_string()),
-                    )
-                    .await;
+                    emit_state(&event_tx, &id, DownloadState::Retrying, Some(message)).await;
 
                     tokio::select! {
                         biased;
                         _ = control.cancel_token.cancelled() => {
-                            handle_stopped(&event_tx, &id, &part_path, control.is_paused()).await;
+                            handle_stopped(
+                                &event_tx,
+                                &id,
+                                &download.part_file_path(),
+                                control.is_paused(),
+                            )
+                            .await;
                             return;
                         }
                         _ = tokio::time::sleep(backoff) => {}
                     }
                     attempt += 1;
                 } else {
-                    warn!(id = %id, url = %safe_url, error = %err, "download failed");
-                    emit_state(&event_tx, &id, DownloadState::Failed, Some(err.to_string())).await;
+                    warn!(id = %id, url = %safe_url, error = %message, "download failed");
+                    emit_state(&event_tx, &id, DownloadState::Failed, Some(message)).await;
                     return;
                 }
             }
@@ -219,15 +229,13 @@ pub async fn run_download_with_options(
 }
 
 async fn execute_attempt(
-    download: &Download,
+    download: &mut Download,
     client: &reqwest::Client,
     multi: MultiConnectionOptions,
     control: &DownloadControl,
     event_tx: &mpsc::Sender<DownloadEvent>,
-    part_path: &Path,
-    final_path: &Path,
 ) -> Result<AttemptOutcome, EngineError> {
-    let existing_bytes = existing_part_size(part_path).await;
+    let existing_bytes = existing_part_size(&download.part_file_path()).await;
 
     if existing_bytes == 0 && multi.enabled && multi.connections > 1 {
         if let Ok(remote) = tokio::select! {
@@ -240,6 +248,9 @@ async fn execute_attempt(
                     .content_length
                     .filter(|&len| len >= MIN_SEGMENTED_SIZE)
                 {
+                    apply_suggested_filename(download, &remote, event_tx).await;
+                    update_download_metadata(download, &remote, Some(total_bytes));
+
                     let _ = event_tx
                         .send(DownloadEvent::MetadataDiscovered {
                             id: download.id.clone(),
@@ -280,7 +291,8 @@ async fn execute_attempt(
             _ = control.cancel_token.cancelled() => return Err(EngineError::Cancelled),
             res = probe_remote(client, &download.url) => res?,
         };
-        match evaluate_resume(
+        // Evaluate against the validators known *before* this probe, then refresh them.
+        let decision = match evaluate_resume(
             existing_bytes,
             download.etag.as_deref(),
             download.last_modified.as_deref(),
@@ -289,7 +301,9 @@ async fn execute_attempt(
         ) {
             ResumeDecision::ResumeFrom(offset) => Some(offset),
             ResumeDecision::RestartFromZero => None,
-        }
+        };
+        update_download_metadata(download, &remote, remote.content_length);
+        decision
     } else {
         None
     };
@@ -316,21 +330,75 @@ async fn execute_attempt(
     }
 
     let mut response = response.error_for_status()?;
-    let status = response.status();
-    let meta: RemoteMetadata = metadata_from_headers(response.headers(), Some(status));
+    let mut status = response.status();
+    let mut meta: RemoteMetadata = metadata_from_headers(response.headers(), Some(status));
+
+    // A ranged request must be answered with 206 starting exactly at the requested
+    // offset. Anything else is unsafe to append, so restart cleanly from zero.
+    let mut resume_offset = resume_offset;
+    if resume_offset.is_some() {
+        if status == StatusCode::PARTIAL_CONTENT {
+            let expected = resume_offset.unwrap_or(0);
+            if parse_content_range_start(response.headers()) != Some(expected) {
+                warn!(
+                    id = %download.id,
+                    expected,
+                    "server returned an unexpected Content-Range; restarting from zero"
+                );
+                drop(response);
+                response = tokio::select! {
+                    biased;
+                    _ = control.cancel_token.cancelled() => return Err(EngineError::Cancelled),
+                    res = client.get(download.url.clone()).send() => res?,
+                }
+                .error_for_status()?;
+                status = response.status();
+                meta = metadata_from_headers(response.headers(), Some(status));
+                resume_offset = None;
+                if status == StatusCode::PARTIAL_CONTENT
+                    && parse_content_range_start(response.headers()) != Some(0)
+                {
+                    return Err(EngineError::InvalidResponse(
+                        "server returned a partial response for a full request".to_string(),
+                    ));
+                }
+            }
+        } else {
+            // 200 OK for a ranged request: the body is the full resource.
+            resume_offset = None;
+        }
+    }
+
+    // A fresh request must never receive a partial body starting past byte 0.
+    if resume_offset.is_none()
+        && status == StatusCode::PARTIAL_CONTENT
+        && parse_content_range_start(response.headers()) != Some(0)
+    {
+        return Err(EngineError::InvalidResponse(
+            "server returned a partial response for a full request".to_string(),
+        ));
+    }
+
+    // A fresh body may arrive under a server-suggested name. Resuming an existing
+    // `.part` must keep its current name so the bytes already on disk stay attached.
+    let is_resuming = resume_offset.is_some() && status == StatusCode::PARTIAL_CONTENT;
+    if !is_resuming {
+        apply_suggested_filename(download, &meta, event_tx).await;
+    }
 
     let (mut writer, total_bytes) = match (resume_offset, status) {
         (Some(offset), StatusCode::PARTIAL_CONTENT) => {
-            let writer = PartFileWriter::open_append(part_path.to_path_buf(), offset).await?;
+            let writer = PartFileWriter::open_append(download.part_file_path(), offset).await?;
             let total = meta.content_length.or(download.total_bytes);
             (writer, total)
         }
         _ => {
             // Either fresh download or server returned 200 OK instead of 206 Partial Content.
-            let writer = PartFileWriter::create_fresh(part_path.to_path_buf()).await?;
+            let writer = PartFileWriter::create_fresh(download.part_file_path()).await?;
             (writer, meta.content_length)
         }
     };
+    update_download_metadata(download, &meta, total_bytes);
 
     let _ = event_tx
         .send(DownloadEvent::MetadataDiscovered {
@@ -384,7 +452,8 @@ async fn execute_attempt(
                     }
                     None => {
                         let final_bytes = writer.bytes_written();
-                        writer.finalize(final_path).await?;
+                        let final_path = download.file_path();
+                        writer.finalize(&final_path).await?;
                         let _ = event_tx
                             .send(DownloadEvent::Progress {
                                 id: download.id.clone(),
@@ -407,6 +476,77 @@ async fn existing_part_size(part_path: &Path) -> u64 {
     match tokio::fs::metadata(part_path).await {
         Ok(meta) => meta.len(),
         Err(_) => 0,
+    }
+}
+
+/// Adopts a server `Content-Disposition` suggestion when the user did not supply
+/// an explicit file name for a fresh (not yet started) download.
+async fn apply_suggested_filename(
+    download: &mut Download,
+    remote: &RemoteMetadata,
+    event_tx: &mpsc::Sender<DownloadEvent>,
+) {
+    if download.file_name_custom {
+        return;
+    }
+    let Some(suggested) = remote.suggested_filename.as_deref() else {
+        return;
+    };
+    let Ok(sanitized) = sanitize_filename(suggested) else {
+        return;
+    };
+    // The URL-derived name already matches the server suggestion; keep the
+    // `.part` placeholder the application layer reserved for it.
+    if sanitized == download.file_name {
+        return;
+    }
+
+    // Reserve the new `.part` atomically before releasing the old placeholder so
+    // a concurrent download cannot claim the name in between.
+    let mut candidate = resolve_unique_filename(&download.destination, &sanitized);
+    for _ in 0..100 {
+        let part_path = download.destination.join(format!("{candidate}.part"));
+        match tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&part_path)
+            .await
+        {
+            Ok(_) => {
+                let previous_part = download.part_file_path();
+                let _ = tokio::fs::remove_file(&previous_part).await;
+                download.file_name = candidate.clone();
+                let _ = event_tx
+                    .send(DownloadEvent::FileNameResolved {
+                        id: download.id.clone(),
+                        file_name: candidate,
+                    })
+                    .await;
+                return;
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+                candidate = resolve_unique_filename(&download.destination, &sanitized);
+            }
+            Err(_) => return,
+        }
+    }
+}
+
+/// Keeps the in-flight `Download` copy in sync with the latest remote metadata so
+/// validators remain available for retries within the same run.
+fn update_download_metadata(
+    download: &mut Download,
+    remote: &RemoteMetadata,
+    total_bytes: Option<u64>,
+) {
+    if let Some(total) = total_bytes {
+        download.total_bytes = Some(total);
+    }
+    if let Some(etag) = &remote.etag {
+        download.etag = Some(etag.clone());
+    }
+    if let Some(last_modified) = &remote.last_modified {
+        download.last_modified = Some(last_modified.clone());
     }
 }
 
@@ -454,6 +594,7 @@ mod tests {
             id: DownloadId::new(),
             url: url::Url::parse(url_str).unwrap(),
             file_name: file_name.to_string(),
+            file_name_custom: false,
             destination: dir.to_path_buf(),
             total_bytes: None,
             downloaded_bytes: 0,

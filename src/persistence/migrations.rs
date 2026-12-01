@@ -15,10 +15,11 @@ struct Migration {
 }
 
 /// Ordered list of all schema migrations.
-const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    name: "create_downloads_table",
-    sql: r#"
+const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        name: "create_downloads_table",
+        sql: r#"
         CREATE TABLE IF NOT EXISTS downloads (
             id TEXT PRIMARY KEY,
             url TEXT NOT NULL,
@@ -36,7 +37,15 @@ const MIGRATIONS: &[Migration] = &[Migration {
         CREATE INDEX IF NOT EXISTS idx_downloads_state ON downloads(state);
         CREATE INDEX IF NOT EXISTS idx_downloads_created_at ON downloads(created_at DESC);
     "#,
-}];
+    },
+    Migration {
+        version: 2,
+        name: "add_file_name_custom",
+        sql: r#"
+        ALTER TABLE downloads ADD COLUMN file_name_custom INTEGER NOT NULL DEFAULT 0;
+    "#,
+    },
+];
 
 /// Ensures the `schema_migrations` tracking table exists and applies any
 /// pending migrations in ascending version order inside individual transactions.
@@ -124,6 +133,15 @@ mod tests {
             )
             .expect("sqlite_master index query should succeed");
         assert_eq!(index_count, 2);
+
+        let custom_column: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('downloads') WHERE name = 'file_name_custom'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("pragma_table_info query should succeed");
+        assert_eq!(custom_column, 1);
     }
 
     #[test]

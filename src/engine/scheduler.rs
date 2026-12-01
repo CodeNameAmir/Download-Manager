@@ -240,6 +240,7 @@ mod tests {
             id: DownloadId::new(),
             url: url::Url::parse(url_str).unwrap(),
             file_name: name.to_string(),
+            file_name_custom: false,
             destination: dir.to_path_buf(),
             total_bytes: None,
             downloaded_bytes: 0,

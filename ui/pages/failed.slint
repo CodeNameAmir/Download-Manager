@@ -6,6 +6,9 @@ import { DownloadItem } from "../components/download_item.slint";
 export component FailedPage inherits Rectangle {
     in property <[DownloadItemData]> downloads;
     in property <int> failed-count: 0;
+    in property <int> cancelled-count: 0;
+
+    property <int> total-count: root.failed-count + root.cancelled-count;
 
     callback clear-failed();
     callback pause-download(string);
@@ -35,20 +38,20 @@ export component FailedPage inherits Rectangle {
                 }
 
                 Text {
-                    text: "Downloads that encountered an error and can be retried.";
+                    text: "Downloads that encountered an error or were cancelled.";
                     color: Theme.text-secondary;
                     font-size: 13px;
                 }
             }
 
             Text {
-                text: root.failed-count + " failed";
+                text: root.total-count + " failed or cancelled";
                 color: Theme.text-muted;
                 font-size: 12px;
                 vertical-alignment: center;
             }
 
-            if root.failed-count > 0 : Rectangle {
+            if root.total-count > 0 : Rectangle {
                 width: 104px;
                 height: 32px;
                 border-radius: Theme.radius-sm;
@@ -58,7 +61,7 @@ export component FailedPage inherits Rectangle {
                 y: (parent.height - self.height) / 2;
 
                 Text {
-                    text: "Clear Failed";
+                    text: "Clear All";
                     color: Theme.text-secondary;
                     font-size: 12px;
                     font-weight: 500;
@@ -73,7 +76,7 @@ export component FailedPage inherits Rectangle {
             }
         }
 
-        if root.failed-count == 0 : Rectangle {
+        if root.total-count == 0 : Rectangle {
             vertical-stretch: 1;
             border-radius: Theme.radius-lg;
             background: Theme.surface;
@@ -85,7 +88,7 @@ export component FailedPage inherits Rectangle {
                 spacing: Theme.spacing-xs;
 
                 Text {
-                    text: "No failed downloads";
+                    text: "No failed or cancelled downloads";
                     color: Theme.text-primary;
                     font-size: 16px;
                     font-weight: 600;
@@ -101,7 +104,7 @@ export component FailedPage inherits Rectangle {
             }
         }
 
-        if root.failed-count > 0 : ScrollView {
+        if root.total-count > 0 : ScrollView {
             vertical-stretch: 1;
 
             VerticalLayout {
@@ -109,7 +112,7 @@ export component FailedPage inherits Rectangle {
                 padding-right: Theme.spacing-sm;
 
                 for item in root.downloads : VerticalLayout {
-                    if item.is-failed : DownloadItem {
+                    if item.is-failed || item.state == "cancelled" : DownloadItem {
                         item: item;
                         pause-clicked(id) => { root.pause-download(id); }
                         resume-clicked(id) => { root.resume-download(id); }

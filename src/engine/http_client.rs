@@ -26,8 +26,12 @@ pub struct RemoteMetadata {
 /// Builds a configured `reqwest::Client` with TLS verification enabled,
 /// a connect timeout, the `CNA-DM/0.1` User-Agent, and a safe redirect policy.
 pub fn build_http_client(timeout_secs: u64) -> Result<reqwest::Client, EngineError> {
+    let connect_timeout = timeout_secs.max(1);
     let client = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(timeout_secs.max(1)))
+        .connect_timeout(Duration::from_secs(connect_timeout))
+        // A stalled transfer must not hang forever; the read timeout bounds each
+        // individual read without limiting the total duration of large downloads.
+        .read_timeout(Duration::from_secs(connect_timeout.max(30)))
         .user_agent(USER_AGENT)
         .redirect(reqwest::redirect::Policy::limited(MAX_REDIRECTS))
         .build()?;
@@ -149,6 +153,20 @@ fn parse_content_range_total(headers: &HeaderMap) -> Option<u64> {
         return None;
     }
     trimmed.parse::<u64>().ok()
+}
+
+/// Parses the first byte position from a `Content-Range` header
+/// (e.g. `bytes 200-1023/2048` yields `Some(200)`).
+pub(crate) fn parse_content_range_start(headers: &HeaderMap) -> Option<u64> {
+    let raw = headers.get(CONTENT_RANGE)?.to_str().ok()?;
+    let mut parts = raw.split_whitespace();
+    let unit = parts.next()?;
+    if !unit.eq_ignore_ascii_case("bytes") {
+        return None;
+    }
+    let range = parts.next()?;
+    let (start, _) = range.split_once('-')?;
+    start.trim().parse::<u64>().ok()
 }
 
 /// Parses a filename from a `Content-Disposition` header value.
@@ -288,6 +306,22 @@ mod tests {
 
         let meta = metadata_from_headers(&headers, Some(StatusCode::PARTIAL_CONTENT));
         assert_eq!(meta.content_length, Some(4096));
+    }
+
+    #[test]
+    fn parse_content_range_start_extracts_first_byte() {
+        let mut headers = HeaderMap::new();
+        headers.insert(CONTENT_RANGE, "bytes 200-1023/2048".parse().unwrap());
+        assert_eq!(parse_content_range_start(&headers), Some(200));
+
+        headers.insert(CONTENT_RANGE, "BYTES 0-0/*".parse().unwrap());
+        assert_eq!(parse_content_range_start(&headers), Some(0));
+
+        headers.insert(CONTENT_RANGE, "items 0-10/20".parse().unwrap());
+        assert_eq!(parse_content_range_start(&headers), None);
+
+        headers.remove(CONTENT_RANGE);
+        assert_eq!(parse_content_range_start(&headers), None);
     }
 
     #[tokio::test]

@@ -24,6 +24,7 @@ export component AppWindow inherits Window {
         queued-count: 0,
         completed-count: 0,
         failed-count: 0,
+        cancelled-count: 0,
         total-speed-text: "0 B/s",
     };
     in property <[DownloadItemData]> downloads: [];
@@ -190,6 +191,7 @@ export component AppWindow inherits Window {
                     vertical-stretch: 1;
                     downloads: root.downloads;
                     failed-count: root.stats.failed-count;
+                    cancelled-count: root.stats.cancelled-count;
                     clear-failed => { root.clear-failed(); }
                     pause-download(id) => { root.pause-download(id); }
                     resume-download(id) => { root.resume-download(id); }
@@ -218,9 +220,18 @@ export component AppWindow inherits Window {
         filename <=> root.new-filename;
         destination: root.new-destination;
         browse-clicked => { root.pick-new-download-folder(); }
-        cancel-clicked => { root.show-new-dialog = false; }
+        cancel-clicked => {
+            root.show-new-dialog = false;
+            root.new-url = "";
+            root.new-filename = "";
+            root.new-destination = "";
+        }
         start-clicked(u, f, d) => {
             root.request-new-download(u, f, d);
+            root.show-new-dialog = false;
+            root.new-url = "";
+            root.new-filename = "";
+            root.new-destination = "";
         }
     }
 

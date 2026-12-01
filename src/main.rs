@@ -55,8 +55,6 @@ fn main() -> anyhow::Result<()> {
 
     // Spawn UI notification forwarder (coalesces updates onto Slint event loop)
     let ui_weak = ui.as_weak();
-    let snapshot_reader = coordinator.snapshot();
-    let _ = snapshot_reader;
     let coordinator = std::sync::Arc::new(coordinator);
     let coord_for_events = std::sync::Arc::clone(&coordinator);
 
@@ -278,8 +276,11 @@ fn wire_ui_callbacks(
     {
         let coord = std::sync::Arc::clone(coordinator);
         let ui_weak = ui.as_weak();
-        ui.on_search_changed(move |_query| {
+        ui.on_search_changed(move |query| {
             if let Some(ui) = ui_weak.upgrade() {
+                // Keep the UI property authoritative even if the callback fires
+                // before the two-way binding has propagated.
+                ui.set_search_query(query);
                 apply_snapshot_to_ui(&ui, &coord.snapshot());
             }
         });
@@ -318,6 +319,7 @@ fn apply_snapshot_to_ui(ui: &AppWindow, snap: &AppSnapshot) {
         queued_count: snap.stats.queued_count as i32,
         completed_count: snap.stats.completed_count as i32,
         failed_count: snap.stats.failed_count as i32,
+        cancelled_count: snap.stats.cancelled_count as i32,
         total_speed_text: SharedString::from(format_speed(snap.stats.total_speed_bytes_per_sec)),
     });
 
@@ -352,6 +354,7 @@ fn apply_snapshot_to_ui(ui: &AppWindow, snap: &AppSnapshot) {
                 speed_text: SharedString::from(speed_text),
                 eta_text: SharedString::from(eta_text),
                 state: SharedString::from(dl.state.as_str()),
+                state_label: SharedString::from(dl.state.display_name()),
                 error_message: SharedString::from(dl.error_message.as_deref().unwrap_or("")),
                 can_pause: matches!(
                     dl.state,

@@ -13,6 +13,7 @@ use tokio::time::Instant;
 
 use crate::domain::{Download, DownloadState, EngineError};
 use crate::engine::downloader::{DownloadControl, DownloadEvent};
+use crate::engine::http_client::parse_content_range_start;
 use crate::engine::resume::byte_range_header;
 
 /// Minimum file size (1 MiB) before multi-connection segmented downloading is used.
@@ -227,6 +228,9 @@ async fn download_segment(
 
     let mut response = response.error_for_status()?;
     if response.status() != StatusCode::PARTIAL_CONTENT {
+        return Err(EngineError::RangeNotSupported);
+    }
+    if parse_content_range_start(response.headers()) != Some(seg.start) {
         return Err(EngineError::RangeNotSupported);
     }
 

@@ -48,6 +48,9 @@ pub struct Download {
     pub id: DownloadId,
     pub url: url::Url,
     pub file_name: String,
+    /// `true` when the user supplied an explicit file name, so the engine must not
+    /// override it with a server `Content-Disposition` suggestion.
+    pub file_name_custom: bool,
     pub destination: PathBuf,
     pub total_bytes: Option<u64>,
     pub downloaded_bytes: u64,
@@ -114,6 +117,7 @@ mod tests {
             id: DownloadId::new(),
             url: url::Url::parse("https://example.com/files/archive.tar.gz").unwrap(),
             file_name: "archive.tar.gz".to_string(),
+            file_name_custom: false,
             destination: PathBuf::from("/tmp/downloads"),
             total_bytes,
             downloaded_bytes,

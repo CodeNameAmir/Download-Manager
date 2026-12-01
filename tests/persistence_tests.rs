@@ -13,6 +13,7 @@ fn make_record(file_name: &str, state: DownloadState) -> Download {
         id: DownloadId::new(),
         url: Url::parse(&format!("https://example.com/{file_name}")).expect("valid url"),
         file_name: file_name.to_string(),
+        file_name_custom: false,
         destination: PathBuf::from("/tmp/cna-dm-test"),
         total_bytes: Some(10_000),
         downloaded_bytes: 0,

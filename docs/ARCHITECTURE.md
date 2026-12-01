@@ -242,10 +242,16 @@ struct Download {
     id: DownloadId,
     url: Url,
     file_name: String,
+    /// `true` when the user supplied the file name explicitly, so a server
+    /// `Content-Disposition` suggestion must not override it.
+    file_name_custom: bool,
     destination: PathBuf,
     total_bytes: Option<u64>,
     downloaded_bytes: u64,
     state: DownloadState,
+    etag: Option<String>,
+    last_modified: Option<String>,
+    error_message: Option<String>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
 }
@@ -379,9 +385,14 @@ CREATE TABLE downloads (
     state TEXT NOT NULL,
     etag TEXT,
     last_modified TEXT,
+    error_message TEXT,
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    file_name_custom INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE INDEX idx_downloads_state ON downloads(state);
+CREATE INDEX idx_downloads_created_at ON downloads(created_at DESC);
 ```
 
 Database migrations must be versioned.

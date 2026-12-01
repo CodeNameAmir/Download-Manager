@@ -16,6 +16,7 @@ pub struct AggregateStats {
     pub queued_count: usize,
     pub completed_count: usize,
     pub failed_count: usize,
+    pub cancelled_count: usize,
     pub total_speed_bytes_per_sec: f64,
 }
 
@@ -103,7 +104,8 @@ impl ApplicationState {
                 DownloadState::Queued => stats.queued_count += 1,
                 DownloadState::Completed => stats.completed_count += 1,
                 DownloadState::Failed => stats.failed_count += 1,
-                DownloadState::Paused | DownloadState::Cancelled => {}
+                DownloadState::Cancelled => stats.cancelled_count += 1,
+                DownloadState::Paused => {}
             }
         }
         stats
@@ -123,6 +125,7 @@ mod tests {
             id: DownloadId::new(),
             url: Url::parse("https://example.com/file.bin").expect("valid url"),
             file_name: name.to_owned(),
+            file_name_custom: false,
             destination: PathBuf::from("/tmp"),
             total_bytes: Some(1000),
             downloaded_bytes: 0,
@@ -143,11 +146,13 @@ mod tests {
         let d2 = sample_download("b.bin", DownloadState::Queued);
         let d3 = sample_download("c.bin", DownloadState::Completed);
         let d4 = sample_download("d.bin", DownloadState::Failed);
+        let d5 = sample_download("e.bin", DownloadState::Cancelled);
 
         state.insert(d1);
         state.insert(d2);
         state.insert(d3);
         state.insert(d4);
+        state.insert(d5);
 
         if let Some(view) = state.get_mut(&d1_id) {
             view.speed_bytes_per_sec = 2048.0;
@@ -158,6 +163,7 @@ mod tests {
         assert_eq!(stats.queued_count, 1);
         assert_eq!(stats.completed_count, 1);
         assert_eq!(stats.failed_count, 1);
+        assert_eq!(stats.cancelled_count, 1);
         assert!((stats.total_speed_bytes_per_sec - 2048.0).abs() < f64::EPSILON);
     }
 }

@@ -6,6 +6,7 @@ A lightweight, native, cross-platform download manager built with **Rust** and *
 
 - **Native Cross-Platform GUI:** Built with Slint for responsive performance on Windows 10/11 and Linux without web-runtime overhead.
 - **Reliable Streaming Downloads:** Async HTTP/HTTPS transfers using `tokio` and `reqwest` with `rustls-tls` and streaming disk writes.
+- **Multi-Connection Downloads:** Optional segmented transfers over multiple HTTP `Range` connections for large, range-capable files.
 - **Pause, Resume & Recovery:** Safe HTTP `Range` request resumption verified against `ETag`, `Last-Modified`, `Content-Length`, and `Accept-Ranges`, with automatic fallback to clean restart when incompatible.
 - **Concurrent Queue Management:** Configurable concurrency limits, exponential-backoff retries, and explicit, validated download state transitions.
 - **Persistent Metadata:** Versioned SQLite storage (`rusqlite`) for download state, queue history, and crash recovery.
@@ -97,4 +98,3 @@ cargo test
 ## License
 
 Licensed under the MIT License. See [LICENSE](LICENSE) for details.
-# Download-Manager

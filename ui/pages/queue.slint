@@ -84,7 +84,7 @@ export component QueuePage inherits Rectangle {
                 padding-right: Theme.spacing-sm;
 
                 for item in root.downloads : VerticalLayout {
-                    if item.state == "Queued" : DownloadItem {
+                    if item.state == "queued" : DownloadItem {
                         item: item;
                         pause-clicked(id) => { root.pause-download(id); }
                         resume-clicked(id) => { root.resume-download(id); }

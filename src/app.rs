@@ -1,8 +1,7 @@
-use std::path::PathBuf;
+use chrono::Utc;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
-
-use chrono::Utc;
 use tokio::sync::mpsc;
 use tracing::{error, info, warn};
 
@@ -76,6 +75,14 @@ impl AppCoordinator {
             event_tx,
         );
         scheduler.update_settings(&config);
+
+        // Re-enqueue downloads that were still waiting in the queue when the
+        // application last exited, so they are not stranded forever.
+        for view in state.ordered_views() {
+            if view.download.state == DownloadState::Queued {
+                scheduler.enqueue(view.download);
+            }
+        }
 
         let loop_snapshot = Arc::clone(&snapshot);
         let loop_config = Arc::clone(&shared_config);
@@ -216,10 +223,14 @@ async fn run_coordinator_loop(
                         publish_snapshot(&state, &shared_snapshot, &ui_notify_tx);
                     }
                     AppCommand::RemoveDownload { id } => {
-                        let _ = scheduler.cancel(&id);
+                        let was_active = scheduler.cancel(&id);
                         if let Some(removed) = state.remove(&id) {
-                            if removed.download.state != DownloadState::Completed {
-                                let _ = tokio::fs::remove_file(removed.download.part_file_path()).await;
+                            // An active task removes its own `.part` file once its
+                            // handles are closed; doing it here could fail on Windows
+                            // while the engine still holds the file open.
+                            if !was_active && removed.download.state != DownloadState::Completed {
+                                let _ =
+                                    tokio::fs::remove_file(removed.download.part_file_path()).await;
                             }
                         }
                         if let Err(err) = repo.delete(&id).await {
@@ -231,19 +242,43 @@ async fn run_coordinator_loop(
                         let ids: Vec<DownloadId> = state
                             .ordered_views()
                             .into_iter()
-                            .filter(|v| v.download.state.can_transition_to(DownloadState::Pausing))
+                            .filter(|v| {
+                                matches!(
+                                    v.download.state,
+                                    DownloadState::Queued
+                                        | DownloadState::Preparing
+                                        | DownloadState::Downloading
+                                        | DownloadState::Retrying
+                                )
+                            })
                             .map(|v| v.download.id)
                             .collect();
                         for id in ids {
                             if let Some(view) = state.get_mut(&id) {
-                                let _ = view.download.state.transition_to(DownloadState::Pausing);
+                                if view
+                                    .download
+                                    .state
+                                    .can_transition_to(DownloadState::Pausing)
+                                {
+                                    let _ =
+                                        view.download.state.transition_to(DownloadState::Pausing);
+                                }
                                 view.speed_bytes_per_sec = 0.0;
                             }
                             if !scheduler.pause(&id) {
                                 if let Some(view) = state.get_mut(&id) {
-                                    if view.download.state.can_transition_to(DownloadState::Paused) {
-                                        let _ = view.download.state.transition_to(DownloadState::Paused);
-                                        let _ = repo.update_state(&id, DownloadState::Paused, None).await;
+                                    if view
+                                        .download
+                                        .state
+                                        .can_transition_to(DownloadState::Paused)
+                                    {
+                                        let _ = view
+                                            .download
+                                            .state
+                                            .transition_to(DownloadState::Paused);
+                                        let _ = repo
+                                            .update_state(&id, DownloadState::Paused, None)
+                                            .await;
                                     }
                                 }
                             }
@@ -290,16 +325,24 @@ async fn run_coordinator_loop(
                         let ids: Vec<DownloadId> = state
                             .ordered_views()
                             .into_iter()
-                            .filter(|v| v.download.state == DownloadState::Failed)
+                            .filter(|v| {
+                                matches!(
+                                    v.download.state,
+                                    DownloadState::Failed | DownloadState::Cancelled
+                                )
+                            })
                             .map(|v| v.download.id)
                             .collect();
                         for id in ids {
                             if let Some(removed) = state.remove(&id) {
-                                let _ = tokio::fs::remove_file(removed.download.part_file_path()).await;
+                                let _ =
+                                    tokio::fs::remove_file(removed.download.part_file_path()).await;
                             }
                         }
-                        if let Err(err) = repo.delete_by_state(DownloadState::Failed).await {
-                            error!(error = %err, "failed to clear failed downloads");
+                        for terminal in [DownloadState::Failed, DownloadState::Cancelled] {
+                            if let Err(err) = repo.delete_by_state(terminal).await {
+                                error!(error = %err, "failed to clear failed/cancelled downloads");
+                            }
                         }
                         publish_snapshot(&state, &shared_snapshot, &ui_notify_tx);
                     }
@@ -315,6 +358,34 @@ async fn run_coordinator_loop(
                     }
                     AppCommand::Shutdown => {
                         info!("application coordinator shutting down");
+                        // Persist the latest in-memory progress before exiting so a
+                        // restart resumes from an accurate offset.
+                        for view in state.ordered_views() {
+                            let download = view.download;
+                            if download.state.is_terminal() {
+                                continue;
+                            }
+                            if let Err(err) = repo
+                                .update_progress(
+                                    &download.id,
+                                    download.downloaded_bytes,
+                                    download.total_bytes,
+                                )
+                                .await
+                            {
+                                warn!(error = %err, "failed to flush progress on shutdown");
+                            }
+                            if let Err(err) = repo
+                                .update_state(
+                                    &download.id,
+                                    download.state,
+                                    download.error_message.as_deref(),
+                                )
+                                .await
+                            {
+                                warn!(error = %err, "failed to flush state on shutdown");
+                            }
+                        }
                         break;
                     }
                 }
@@ -389,6 +460,16 @@ async fn run_coordinator_loop(
                         last_db_progress_sync.remove(&id);
                         publish_snapshot(&state, &shared_snapshot, &ui_notify_tx);
                     }
+                    DownloadEvent::FileNameResolved { id, file_name } => {
+                        if let Some(view) = state.get_mut(&id) {
+                            view.download.file_name = file_name.clone();
+                            view.download.updated_at = Utc::now();
+                            if let Err(err) = repo.update_file_name(&id, &file_name).await {
+                                warn!(error = %err, "failed to persist resolved file name");
+                            }
+                        }
+                        publish_snapshot(&state, &shared_snapshot, &ui_notify_tx);
+                    }
                 }
             }
             else => break,
@@ -431,6 +512,7 @@ async fn handle_new_download(
         return;
     }
 
+    let file_name_custom = custom_filename.is_some();
     let raw_name = custom_filename
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
@@ -445,18 +527,29 @@ async fn handle_new_download(
         }
     };
 
-    let file_name = resolve_unique_filename(&dest_dir, &sanitized_name);
-
-    if let Err(err) = resolve_safe_destination(&dest_dir, &file_name) {
+    if let Err(err) = resolve_safe_destination(&dest_dir, &sanitized_name) {
         let _ = ui_notify_tx.try_send(UiNotification::Banner(format!("Unsafe destination: {err}")));
         return;
     }
+
+    // Reserve the `.part` name atomically so two downloads added back-to-back with
+    // the same file name cannot both claim it.
+    let file_name = match reserve_unique_filename(&dest_dir, &sanitized_name).await {
+        Ok(name) => name,
+        Err(err) => {
+            let _ = ui_notify_tx.try_send(UiNotification::Banner(format!(
+                "Cannot reserve destination file: {err}"
+            )));
+            return;
+        }
+    };
 
     let now = Utc::now();
     let download = Download {
         id: DownloadId::new(),
         url: parsed_url.clone(),
         file_name,
+        file_name_custom,
         destination: dest_dir,
         total_bytes: None,
         downloaded_bytes: 0,
@@ -477,12 +570,38 @@ async fn handle_new_download(
 
     if let Err(err) = repo.insert(&download).await {
         error!(error = %err, "failed to insert download record");
+        let _ = tokio::fs::remove_file(download.part_file_path()).await;
         let _ = ui_notify_tx.try_send(UiNotification::Banner(format!("Database error: {err}")));
         return;
     }
 
     state.insert(download.clone());
     scheduler.enqueue(download);
+}
+
+/// Reserves a unique `*.part` name by creating the file with `create_new`, retrying
+/// with the next available suffix when another download already claimed it.
+async fn reserve_unique_filename(dir: &Path, base: &str) -> std::io::Result<String> {
+    let mut candidate = resolve_unique_filename(dir, base);
+    for _ in 0..100 {
+        let part_path = dir.join(format!("{candidate}.part"));
+        match tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&part_path)
+            .await
+        {
+            Ok(_) => return Ok(candidate),
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+                candidate = resolve_unique_filename(dir, base);
+            }
+            Err(err) => return Err(err),
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "could not reserve a unique file name",
+    ))
 }
 
 fn publish_snapshot(

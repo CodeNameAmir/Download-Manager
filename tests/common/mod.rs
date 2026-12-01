@@ -35,6 +35,8 @@ pub enum RouteBehavior {
         chunk_size: usize,
         chunk_delay: Option<Duration>,
     },
+    /// Standard payload that also advertises a `Content-Disposition` filename.
+    FileWithDisposition { data: Vec<u8>, disposition: String },
     /// Streams payload with `Connection: close` and no `Content-Length`.
     UnknownLength {
         data: Vec<u8>,
@@ -206,6 +208,22 @@ async fn handle_connection(
                 accept_ranges,
                 chunk_size.max(1),
                 chunk_delay,
+                None,
+            )
+            .await?;
+        }
+        RouteBehavior::FileWithDisposition { data, disposition } => {
+            serve_file(
+                &mut stream,
+                &req,
+                is_head,
+                &data,
+                None,
+                None,
+                true,
+                data.len().max(1),
+                None,
+                Some(&disposition),
             )
             .await?;
         }
@@ -270,6 +288,7 @@ async fn handle_connection(
                     true,
                     data.len().max(1),
                     None,
+                    None,
                 )
                 .await?;
             }
@@ -332,6 +351,7 @@ async fn handle_connection(
                     accept_ranges,
                     data.len().max(1),
                     None,
+                    None,
                 )
                 .await?;
             }
@@ -352,6 +372,7 @@ async fn serve_file(
     accept_ranges: bool,
     chunk_size: usize,
     chunk_delay: Option<Duration>,
+    content_disposition: Option<&str>,
 ) -> std::io::Result<()> {
     let total = data.len();
     let range_header = req.headers.get("range").map(String::as_str);
@@ -393,6 +414,9 @@ async fn serve_file(
     }
     if let Some(lm) = last_modified {
         headers.push_str(&format!("Last-Modified: {lm}\r\n"));
+    }
+    if let Some(disposition) = content_disposition {
+        headers.push_str(&format!("Content-Disposition: {disposition}\r\n"));
     }
     headers.push_str("\r\n");
 
@@ -521,6 +545,7 @@ pub fn make_download(url: &str, dir: &Path, file_name: &str) -> Download {
         id: DownloadId::new(),
         url: url::Url::parse(url).expect("valid test URL"),
         file_name: file_name.to_string(),
+        file_name_custom: false,
         destination: dir.to_path_buf(),
         total_bytes: None,
         downloaded_bytes: 0,
